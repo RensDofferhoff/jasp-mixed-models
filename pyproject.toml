@@ -1,0 +1,26 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "jasp-mixed-models"
+version = "0.1.0"
+description = "Classical & Bayesian Linear and Generalized Linear Mixed Models module for NEO JASP (Python SDK + jasp-graphs + pure NumPy/SciPy + jaspbayes-rs)."
+requires-python = ">=3.12"
+dependencies = [
+    "altair>=5.4",
+    "jasp-graphs",
+    "jasp-sdk",
+    "numpy>=2.0",
+    "polars>=1.15",
+    "scipy>=1.14",
+]
+
+[project.entry-points."jasp.modules"]
+jasp_mixed_models = "jasp_mixed_models:MODULE"
+
+[project.urls]
+Repository = "https://github.com/RensDofferhoff/jasp-mixed-models"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/jasp_mixed_models"]

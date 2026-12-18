@@ -1,0 +1,21 @@
+{
+  "manifest_version": 1,
+  "name": "jaspMixedModelsNeo",
+  "title": "Mixed Models (NEO)",
+  "version": "0.1.0",
+  "runtime": "python",
+  "package": "jasp_mixed_models",
+  "protocol_version": 1,
+  "ui_api": 1,
+  "author": "JASP Team",
+  "maintainer": "JASP Team <info@jasp-stats.org>",
+  "website": "jasp-stats.org",
+  "license": "GPL (>= 2)",
+  "description": "Classical & Bayesian Linear and Generalized Linear Mixed Models powered by NEO Python SDK, pure NumPy/SciPy, and jaspbayes-rs.",
+  "analyses": [
+    "MixedModelsLMM",
+    "MixedModelsGLMM",
+    "MixedModelsBLMM",
+    "MixedModelsBGLMM"
+  ]
+}

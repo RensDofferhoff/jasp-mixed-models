@@ -1,0 +1,1332 @@
+{
+  "dataset": "larks_and_owls.csv",
+  "rowCount": 260,
+  "cases": {
+    "lmm_satterthwaite": {
+      "analysis": "MixedModelsLMM",
+      "dataset": "larks_and_owls.csv",
+      "source": "classic_r_math_offline",
+      "status": "complete",
+      "options": {
+        "dependent": "Sleep",
+        "fixedVariables": [
+          "Chronotype",
+          "TimeOfDay"
+        ],
+        "randomVariables": [
+          "Subject"
+        ],
+        "fixedEffects": [
+          {
+            "components": [
+              "Chronotype"
+            ]
+          },
+          {
+            "components": [
+              "TimeOfDay"
+            ]
+          },
+          {
+            "components": [
+              "Chronotype",
+              "TimeOfDay"
+            ]
+          }
+        ],
+        "randomEffects": [
+          {
+            "value": "Subject",
+            "correlations": true,
+            "randomComponents": [
+              {
+                "value": "Intercept",
+                "randomSlopes": true
+              }
+            ]
+          }
+        ],
+        "includeIntercept": true,
+        "type": "3",
+        "testMethod": "satterthwaite",
+        "factorContrast": "sum",
+        "modelSummary": true,
+        "fixedEffectEstimate": true,
+        "varianceCorrelationEstimate": true,
+        "marginalMeansTerms": [
+          {
+            "variable": [
+              "Chronotype"
+            ]
+          }
+        ],
+        "marginalMeansDf": "satterthwaite",
+        "marginalMeansCiLevel": 0.95
+      },
+      "tables": {
+        "anovaSummary": {
+          "title": "ANOVA Summary",
+          "columns": [
+            {
+              "name": "effect",
+              "title": "Effect",
+              "type": "string"
+            },
+            {
+              "name": "df",
+              "title": "df",
+              "type": "string"
+            },
+            {
+              "name": "F",
+              "title": "F",
+              "type": "number"
+            },
+            {
+              "name": "p",
+              "title": "p",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "effect": "Chronotype",
+              "df": "2, 127.00",
+              "F": 12.761331261308,
+              "p": 8.908474017737e-06
+            },
+            {
+              "effect": "TimeOfDay",
+              "df": "1, 127.00",
+              "F": 24.756096196629,
+              "p": 2.06933857444e-06
+            },
+            {
+              "effect": "Chronotype:TimeOfDay",
+              "df": "2, 127.00",
+              "F": 3.529914120248,
+              "p": 0.03221598862403
+            }
+          ]
+        },
+        "fixedEffects": {
+          "title": "Fixed Effects Estimates",
+          "columns": [
+            {
+              "name": "term",
+              "title": "Term",
+              "type": "string"
+            },
+            {
+              "name": "estimate",
+              "title": "Estimate",
+              "type": "number"
+            },
+            {
+              "name": "se",
+              "title": "SE",
+              "type": "number"
+            },
+            {
+              "name": "df",
+              "title": "df",
+              "type": "number"
+            },
+            {
+              "name": "t",
+              "title": "t",
+              "type": "number"
+            },
+            {
+              "name": "p",
+              "title": "p",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "term": "(Intercept)",
+              "estimate": 7.186829420579,
+              "se": 0.07756145059713,
+              "df": 126.999989135143,
+              "t": 92.659811868522,
+              "p": 1.752750878473e-118
+            },
+            {
+              "term": "Chronotype1",
+              "estimate": -0.5106755744256,
+              "se": 0.1010962557822,
+              "df": 126.999989064926,
+              "t": -5.051379702189,
+              "p": 1.489214327059e-06
+            },
+            {
+              "term": "Chronotype2",
+              "estimate": 0.1122777222777,
+              "se": 0.09959979444547,
+              "df": 126.999989091716,
+              "t": 1.127288694749,
+              "p": 0.2617457817332
+            },
+            {
+              "term": "TimeOfDay1",
+              "estimate": 0.3655049117549,
+              "se": 0.07346021189106,
+              "df": 126.999981556312,
+              "t": 4.97554938035,
+              "p": 2.069342669833e-06
+            },
+            {
+              "term": "Chronotype1:TimeOfDay1",
+              "estimate": 0.2266104728605,
+              "se": 0.09575056054237,
+              "df": 126.999981555997,
+              "t": 2.366675156541,
+              "p": 0.01946007155006
+            },
+            {
+              "term": "Chronotype2:TimeOfDay1",
+              "estimate": 0.0650308025308,
+              "se": 0.09433322801393,
+              "df": 126.999981557363,
+              "t": 0.6893732346486,
+              "p": 0.4918460500191
+            }
+          ]
+        },
+        "varianceComponents": {
+          "title": "Variance Estimates",
+          "columns": [
+            {
+              "name": "group",
+              "title": "Group",
+              "type": "string"
+            },
+            {
+              "name": "term",
+              "title": "Term",
+              "type": "string"
+            },
+            {
+              "name": "std",
+              "title": "Std. Deviation",
+              "type": "number"
+            },
+            {
+              "name": "var",
+              "title": "Variance",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "group": "Subject",
+              "term": "(Intercept)",
+              "std": 0.259872128962,
+              "var": 0.06753352341123
+            },
+            {
+              "group": "Residual",
+              "term": "Residual",
+              "std": 1.084800137946,
+              "var": 1.176791339287
+            }
+          ]
+        },
+        "fitStatistics": {
+          "title": "Fit statistics",
+          "columns": [
+            {
+              "name": "devianceREML",
+              "title": "Deviance (REML)",
+              "type": "number"
+            },
+            {
+              "name": "loglik",
+              "title": "log Lik.",
+              "type": "number"
+            },
+            {
+              "name": "df",
+              "title": "df",
+              "type": "integer"
+            },
+            {
+              "name": "aic",
+              "title": "AIC",
+              "type": "number"
+            },
+            {
+              "name": "bic",
+              "title": "BIC",
+              "type": "number"
+            },
+            {
+              "name": "nobs",
+              "title": "Observations",
+              "type": "integer"
+            },
+            {
+              "name": "ngrp_Subject",
+              "title": "Subject",
+              "type": "integer"
+            }
+          ],
+          "rows": [
+            {
+              "devianceREML": 806.657390138897,
+              "loglik": -403.328695069449,
+              "df": 8,
+              "aic": 822.657390138897,
+              "bic": 851.142843187021,
+              "nobs": 260,
+              "ngrp_Subject": 130
+            }
+          ]
+        },
+        "marginalMeans": {
+          "title": "Estimated Marginal Means",
+          "columns": [
+            {
+              "name": "Chronotype",
+              "title": "Chronotype",
+              "type": "string"
+            },
+            {
+              "name": "emmean",
+              "title": "Estimate",
+              "type": "number"
+            },
+            {
+              "name": "SE",
+              "title": "SE",
+              "type": "number"
+            },
+            {
+              "name": "df",
+              "title": "df",
+              "type": "number"
+            },
+            {
+              "name": "lower.CL",
+              "title": "Lower",
+              "type": "number"
+            },
+            {
+              "name": "upper.CL",
+              "title": "Upper",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "Chronotype": "Evening",
+              "emmean": 6.676153846154,
+              "SE": 0.1123121673879,
+              "df": 126.999989089334,
+              "lower.CL": 6.453908335158,
+              "upper.CL": 6.898399357149
+            },
+            {
+              "Chronotype": "Intermediate",
+              "emmean": 7.299107142857,
+              "SE": 0.1082267125277,
+              "df": 126.999989092429,
+              "lower.CL": 7.084946009754,
+              "upper.CL": 7.51326827596
+            },
+            {
+              "Chronotype": "Morning",
+              "emmean": 7.585227272727,
+              "SE": 0.1726700996718,
+              "df": 126.999989106408,
+              "lower.CL": 7.243544306156,
+              "upper.CL": 7.926910239299
+            }
+          ]
+        }
+      }
+    },
+    "lmm_kr": {
+      "analysis": "MixedModelsLMM",
+      "dataset": "larks_and_owls.csv",
+      "source": "classic_r_math_offline",
+      "status": "complete",
+      "options": {
+        "dependent": "Sleep",
+        "fixedVariables": [
+          "Chronotype",
+          "TimeOfDay"
+        ],
+        "randomVariables": [
+          "Subject"
+        ],
+        "fixedEffects": [
+          {
+            "components": [
+              "Chronotype"
+            ]
+          },
+          {
+            "components": [
+              "TimeOfDay"
+            ]
+          },
+          {
+            "components": [
+              "Chronotype",
+              "TimeOfDay"
+            ]
+          }
+        ],
+        "randomEffects": [
+          {
+            "value": "Subject",
+            "correlations": true,
+            "randomComponents": [
+              {
+                "value": "Intercept",
+                "randomSlopes": true
+              }
+            ]
+          }
+        ],
+        "includeIntercept": true,
+        "type": "3",
+        "testMethod": "kenwardRoger",
+        "factorContrast": "sum"
+      },
+      "tables": {
+        "anovaSummary": {
+          "title": "ANOVA Summary",
+          "columns": [
+            {
+              "name": "effect",
+              "title": "Effect",
+              "type": "string"
+            },
+            {
+              "name": "df",
+              "title": "df",
+              "type": "string"
+            },
+            {
+              "name": "F",
+              "title": "F",
+              "type": "number"
+            },
+            {
+              "name": "p",
+              "title": "p",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "effect": "Chronotype",
+              "df": "2, 127",
+              "F": 12.761331261308,
+              "p": 8.90847324972e-06
+            },
+            {
+              "effect": "TimeOfDay",
+              "df": "1, 127",
+              "F": 24.756096196629,
+              "p": 2.069338264956e-06
+            },
+            {
+              "effect": "Chronotype:TimeOfDay",
+              "df": "2, 127",
+              "F": 3.529914120248,
+              "p": 0.03221598819703
+            }
+          ]
+        }
+      }
+    },
+    "glmm_poisson": {
+      "analysis": "MixedModelsGLMM",
+      "dataset": "larks_and_owls.csv",
+      "source": "classic_r_math_offline",
+      "status": "complete",
+      "options": {
+        "dependent": "MWCount",
+        "fixedVariables": [
+          "Chronotype",
+          "TimeOfDay"
+        ],
+        "randomVariables": [
+          "Subject"
+        ],
+        "family": "poisson",
+        "link": "log",
+        "fixedEffects": [
+          {
+            "components": [
+              "Chronotype"
+            ]
+          },
+          {
+            "components": [
+              "TimeOfDay"
+            ]
+          },
+          {
+            "components": [
+              "Chronotype",
+              "TimeOfDay"
+            ]
+          }
+        ],
+        "randomEffects": [
+          {
+            "value": "Subject",
+            "correlations": true,
+            "randomComponents": [
+              {
+                "value": "Intercept",
+                "randomSlopes": true
+              }
+            ]
+          }
+        ],
+        "includeIntercept": true,
+        "type": "3",
+        "testMethod": "likelihoodRatioTest",
+        "factorContrast": "sum",
+        "modelSummary": true,
+        "fixedEffectEstimate": true,
+        "varianceCorrelationEstimate": true
+      },
+      "tables": {
+        "anovaSummary": {
+          "title": "ANOVA Summary",
+          "columns": [
+            {
+              "name": "effect",
+              "title": "Effect",
+              "type": "string"
+            },
+            {
+              "name": "df",
+              "title": "df",
+              "type": "string"
+            },
+            {
+              "name": "Chisq",
+              "title": "Chi2",
+              "type": "number"
+            },
+            {
+              "name": "p",
+              "title": "p",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "effect": "Chronotype",
+              "df": 2,
+              "Chisq": 10.780041563295,
+              "p": 0.004561878531399
+            },
+            {
+              "effect": "TimeOfDay",
+              "df": 1,
+              "Chisq": 0.06454010651169,
+              "p": 0.7994589010025
+            },
+            {
+              "effect": "Chronotype:TimeOfDay",
+              "df": 2,
+              "Chisq": 43.145416411098,
+              "p": 4.276533383999e-10
+            }
+          ]
+        },
+        "fixedEffects": {
+          "title": "Fixed Effects Estimates",
+          "columns": [
+            {
+              "name": "term",
+              "title": "Term",
+              "type": "string"
+            },
+            {
+              "name": "estimate",
+              "title": "Estimate",
+              "type": "number"
+            },
+            {
+              "name": "se",
+              "title": "SE",
+              "type": "number"
+            },
+            {
+              "name": "z",
+              "title": "z",
+              "type": "number"
+            },
+            {
+              "name": "p",
+              "title": "p",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "term": "(Intercept)",
+              "estimate": 2.910810962107,
+              "se": 0.04188059458548,
+              "z": 69.502617881075,
+              "p": 0
+            },
+            {
+              "term": "Chronotype1",
+              "estimate": 0.1796775843081,
+              "se": 0.05403876999172,
+              "z": 3.324975463647,
+              "p": 0.0008842631663843
+            },
+            {
+              "term": "Chronotype2",
+              "estimate": -0.05188000354735,
+              "se": 0.05363489342279,
+              "z": -0.967280817329,
+              "p": 0.3334036705482
+            },
+            {
+              "term": "TimeOfDay1",
+              "estimate": 0.003976088257667,
+              "se": 0.01557909978905,
+              "z": 0.2552193844,
+              "p": 0.7985536601245
+            },
+            {
+              "term": "Chronotype1:TimeOfDay1",
+              "estimate": -0.1140536791736,
+              "se": 0.0195364223697,
+              "z": -5.838002322805,
+              "p": 5.283042111007e-09
+            },
+            {
+              "term": "Chronotype2:TimeOfDay1",
+              "estimate": -0.04425705998295,
+              "se": 0.01989465496859,
+              "z": -2.224570370927,
+              "p": 0.02611009352346
+            }
+          ]
+        },
+        "varianceComponents": {
+          "title": "Variance Estimates",
+          "columns": [
+            {
+              "name": "group",
+              "title": "Group",
+              "type": "string"
+            },
+            {
+              "name": "term",
+              "title": "Term",
+              "type": "string"
+            },
+            {
+              "name": "std",
+              "title": "Std. Deviation",
+              "type": "number"
+            },
+            {
+              "name": "var",
+              "title": "Variance",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "group": "Subject",
+              "term": "(Intercept)",
+              "std": 0.4001709195847,
+              "var": 0.1601367648813
+            }
+          ]
+        },
+        "fitStatistics": {
+          "title": "Fit statistics",
+          "columns": [
+            {
+              "name": "deviance",
+              "title": "Deviance",
+              "type": "number"
+            },
+            {
+              "name": "loglik",
+              "title": "log Lik.",
+              "type": "number"
+            },
+            {
+              "name": "df",
+              "title": "df",
+              "type": "integer"
+            },
+            {
+              "name": "aic",
+              "title": "AIC",
+              "type": "number"
+            },
+            {
+              "name": "bic",
+              "title": "BIC",
+              "type": "number"
+            },
+            {
+              "name": "nobs",
+              "title": "Observations",
+              "type": "integer"
+            },
+            {
+              "name": "ngrp_Subject",
+              "title": "Subject",
+              "type": "integer"
+            }
+          ],
+          "rows": [
+            {
+              "deviance": 250.078237654975,
+              "loglik": -923.14055340889,
+              "df": 7,
+              "aic": 1860.28110681778,
+              "bic": 1885.205878234889,
+              "nobs": 260,
+              "ngrp_Subject": 130
+            }
+          ]
+        }
+      }
+    },
+    "glmm_binomial": {
+      "analysis": "MixedModelsGLMM",
+      "dataset": "mixed_binary.csv",
+      "source": "classic_r_math_offline",
+      "status": "complete",
+      "options": {
+        "dependent": "Outcome_bin",
+        "fixedVariables": [
+          "Cond"
+        ],
+        "randomVariables": [
+          "Subject"
+        ],
+        "family": "bernoulli",
+        "link": "logit",
+        "fixedEffects": [
+          {
+            "components": [
+              "Cond"
+            ]
+          }
+        ],
+        "randomEffects": [
+          {
+            "value": "Subject",
+            "correlations": true,
+            "randomComponents": [
+              {
+                "value": "Intercept",
+                "randomSlopes": true
+              }
+            ]
+          }
+        ],
+        "includeIntercept": true,
+        "type": "3",
+        "testMethod": "likelihoodRatioTest",
+        "factorContrast": "sum",
+        "fixedEffectEstimate": true
+      },
+      "tables": {
+        "anovaSummary": {
+          "title": "ANOVA Summary",
+          "columns": [
+            {
+              "name": "effect",
+              "title": "Effect",
+              "type": "string"
+            },
+            {
+              "name": "df",
+              "title": "df",
+              "type": "string"
+            },
+            {
+              "name": "Chisq",
+              "title": "Chi2",
+              "type": "number"
+            },
+            {
+              "name": "p",
+              "title": "p",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "effect": "Cond",
+              "df": 1,
+              "Chisq": 24.486282656611,
+              "p": 7.484077142712e-07
+            }
+          ]
+        },
+        "fixedEffects": {
+          "title": "Fixed Effects Estimates",
+          "columns": [
+            {
+              "name": "term",
+              "title": "Term",
+              "type": "string"
+            },
+            {
+              "name": "estimate",
+              "title": "Estimate",
+              "type": "number"
+            },
+            {
+              "name": "se",
+              "title": "SE",
+              "type": "number"
+            },
+            {
+              "name": "z",
+              "title": "z",
+              "type": "number"
+            },
+            {
+              "name": "p",
+              "title": "p",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "term": "(Intercept)",
+              "estimate": 0.3920086959117,
+              "se": 0.3539587052231,
+              "z": 1.107498389296,
+              "p": 0.2680785083004
+            },
+            {
+              "term": "Cond1",
+              "estimate": -1.289512237554,
+              "se": 0.3238816915926,
+              "z": -3.981429858578,
+              "p": 6.850193656299e-05
+            }
+          ]
+        }
+      }
+    },
+    "blmm_sleep": {
+      "analysis": "MixedModelsBLMM",
+      "dataset": "larks_and_owls.csv",
+      "source": "classic_r_math_offline",
+      "status": "complete",
+      "options": {
+        "dependent": "Sleep",
+        "fixedVariables": [
+          "Chronotype",
+          "TimeOfDay"
+        ],
+        "randomVariables": [
+          "Subject"
+        ],
+        "fixedEffects": [
+          {
+            "components": [
+              "Chronotype"
+            ]
+          },
+          {
+            "components": [
+              "TimeOfDay"
+            ]
+          },
+          {
+            "components": [
+              "Chronotype",
+              "TimeOfDay"
+            ]
+          }
+        ],
+        "randomEffects": [
+          {
+            "value": "Subject",
+            "correlations": true,
+            "randomComponents": [
+              {
+                "value": "Intercept",
+                "randomSlopes": true
+              }
+            ]
+          }
+        ],
+        "mcmcBurnin": 200,
+        "mcmcSamples": 400,
+        "mcmcChains": 2,
+        "mcmcAdaptDelta": 0.8,
+        "mcmcMaxTreedepth": 10,
+        "estimateType": "deviation",
+        "ciLevel": 0.95,
+        "modelSummary": true,
+        "fixedEffectEstimate": true,
+        "setSeed": true,
+        "seed": 1
+      },
+      "tables": {
+        "fitStatistics": {
+          "title": "Fit Statistics",
+          "columns": [
+            {
+              "name": "waic",
+              "title": "WAIC",
+              "type": "number"
+            },
+            {
+              "name": "waicSE",
+              "title": "SE (WAIC)",
+              "type": "number"
+            },
+            {
+              "name": "loo",
+              "title": "LOO",
+              "type": "number"
+            },
+            {
+              "name": "looSE",
+              "title": "SE (LOO)",
+              "type": "number"
+            },
+            {
+              "name": "observations",
+              "title": "Observations",
+              "type": "integer"
+            },
+            {
+              "name": "ngrp_Subject",
+              "title": "Subject",
+              "type": "integer"
+            }
+          ],
+          "rows": [
+            {
+              "waic": 804.353177048309,
+              "waicSE": 31.629100617671,
+              "loo": 805.194876781849,
+              "looSE": 31.847883527522,
+              "observations": 260,
+              "ngrp_Subject": 130
+            }
+          ]
+        },
+        "fixedEffects": {
+          "title": "Fixed Effects Estimates",
+          "columns": [
+            {
+              "name": "term",
+              "title": "Term",
+              "type": "string"
+            },
+            {
+              "name": "estimate",
+              "title": "Estimate",
+              "type": "number"
+            },
+            {
+              "name": "se",
+              "title": "SE",
+              "type": "number"
+            },
+            {
+              "name": "lowerCI",
+              "title": "Lower",
+              "type": "number"
+            },
+            {
+              "name": "upperCI",
+              "title": "Upper",
+              "type": "number"
+            },
+            {
+              "name": "rhat",
+              "title": "R-hat",
+              "type": "number"
+            },
+            {
+              "name": "neff",
+              "title": "ESS",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "term": "(Intercept)",
+              "estimate": 7.189528230762,
+              "se": 0.07818699541993,
+              "lowerCI": 7.045348098487,
+              "upperCI": 7.339964740811,
+              "rhat": 0.9964703165162,
+              "neff": 398.40419104569
+            },
+            {
+              "term": "Chronotype1",
+              "estimate": 0.2109431017359,
+              "se": 0.1366361599159,
+              "lowerCI": -0.02054882662521,
+              "upperCI": 0.495389864873,
+              "rhat": 0.9957318554364,
+              "neff": 602.679920921329
+            },
+            {
+              "term": "Chronotype2",
+              "estimate": -0.6327797111478,
+              "se": 0.1255814440754,
+              "lowerCI": -0.8720868124601,
+              "upperCI": -0.3609031932815,
+              "rhat": 1.004050158388,
+              "neff": 413.397501577405
+            },
+            {
+              "term": "TimeOfDay1",
+              "estimate": -0.5248992805791,
+              "se": 0.09727748044412,
+              "lowerCI": -0.7000262810795,
+              "upperCI": -0.3201156442157,
+              "rhat": 0.9997409474781,
+              "neff": 439.223493313395
+            },
+            {
+              "term": "Chronotype1:TimeOfDay1",
+              "estimate": 0.348620430953,
+              "se": 0.1711589963536,
+              "lowerCI": -0.02803843168708,
+              "upperCI": 0.6500314337941,
+              "rhat": 0.9985548038182,
+              "neff": 410.242065728502
+            },
+            {
+              "term": "Chronotype2:TimeOfDay1",
+              "estimate": -0.3910513552222,
+              "se": 0.1732372726944,
+              "lowerCI": -0.7559802838464,
+              "upperCI": -0.06187514494185,
+              "rhat": 0.9962831053676,
+              "neff": 604.526769193758
+            }
+          ]
+        },
+        "stanovaTimeOfDay": {
+          "title": "Model Summary: TimeOfDay",
+          "columns": [
+            {
+              "name": "Variable",
+              "title": "Variable",
+              "type": "number"
+            },
+            {
+              "name": "Mean",
+              "title": "Mean",
+              "type": "number"
+            },
+            {
+              "name": "MAD_SD",
+              "title": "MAD_SD",
+              "type": "number"
+            },
+            {
+              "name": "2.5%",
+              "title": "2.5%",
+              "type": "number"
+            },
+            {
+              "name": "97.5%",
+              "title": "97.5%",
+              "type": "number"
+            },
+            {
+              "name": "rhat",
+              "title": "rhat",
+              "type": "number"
+            },
+            {
+              "name": "ess_bulk",
+              "title": "ess_bulk",
+              "type": "number"
+            },
+            {
+              "name": "ess_tail",
+              "title": "ess_tail",
+              "type": "number"
+            },
+            {
+              "name": "level",
+              "title": "level",
+              "type": "string"
+            }
+          ],
+          "rows": [
+            {
+              "Variable": "TimeOfDay Evening",
+              "Mean": 0.3711598407374,
+              "MAD_SD": 0.06721473093826,
+              "2.5%": 0.2263559427888,
+              "97.5%": 0.4949933303601,
+              "rhat": 1.008324543904,
+              "ess_bulk": 485.328981760069,
+              "ess_tail": 283.435897988583,
+              "level": "1"
+            },
+            {
+              "Variable": "TimeOfDay Morning",
+              "Mean": -0.3711598407374,
+              "MAD_SD": 0.06721473093826,
+              "2.5%": -0.4949933303601,
+              "97.5%": -0.2263559427888,
+              "rhat": 1.008324543904,
+              "ess_bulk": 485.328981760069,
+              "ess_tail": 283.435897988583,
+              "level": "2"
+            }
+          ]
+        }
+      }
+    },
+    "bglmm_poisson": {
+      "analysis": "MixedModelsBGLMM",
+      "dataset": "larks_and_owls.csv",
+      "source": "classic_r_math_offline",
+      "status": "complete",
+      "options": {
+        "dependent": "MWCount",
+        "fixedVariables": [
+          "TimeOfDay"
+        ],
+        "randomVariables": [
+          "Subject"
+        ],
+        "family": "poisson",
+        "link": "log",
+        "fixedEffects": [
+          {
+            "components": [
+              "TimeOfDay"
+            ]
+          }
+        ],
+        "randomEffects": [
+          {
+            "value": "Subject",
+            "correlations": true,
+            "randomComponents": [
+              {
+                "value": "Intercept",
+                "randomSlopes": true
+              }
+            ]
+          }
+        ],
+        "mcmcBurnin": 200,
+        "mcmcSamples": 400,
+        "mcmcChains": 2,
+        "mcmcAdaptDelta": 0.8,
+        "mcmcMaxTreedepth": 10,
+        "estimateType": "deviation",
+        "ciLevel": 0.95,
+        "modelSummary": true,
+        "fixedEffectEstimate": true,
+        "setSeed": true,
+        "seed": 1
+      },
+      "tables": {
+        "fitStatistics": {
+          "title": "Fit Statistics",
+          "columns": [
+            {
+              "name": "waic",
+              "title": "WAIC",
+              "type": "number"
+            },
+            {
+              "name": "waicSE",
+              "title": "SE (WAIC)",
+              "type": "number"
+            },
+            {
+              "name": "loo",
+              "title": "LOO",
+              "type": "number"
+            },
+            {
+              "name": "looSE",
+              "title": "SE (LOO)",
+              "type": "number"
+            },
+            {
+              "name": "observations",
+              "title": "Observations",
+              "type": "integer"
+            },
+            {
+              "name": "ngrp_Subject",
+              "title": "Subject",
+              "type": "integer"
+            }
+          ],
+          "rows": [
+            {
+              "waic": 1815.448523271906,
+              "waicSE": 38.548445634127,
+              "loo": 1838.134432290229,
+              "looSE": 39.675162696378,
+              "observations": 260,
+              "ngrp_Subject": 130
+            }
+          ]
+        },
+        "fixedEffects": {
+          "title": "Fixed Effects Estimates",
+          "columns": [
+            {
+              "name": "term",
+              "title": "Term",
+              "type": "string"
+            },
+            {
+              "name": "estimate",
+              "title": "Estimate",
+              "type": "number"
+            },
+            {
+              "name": "se",
+              "title": "SE",
+              "type": "number"
+            },
+            {
+              "name": "lowerCI",
+              "title": "Lower",
+              "type": "number"
+            },
+            {
+              "name": "upperCI",
+              "title": "Upper",
+              "type": "number"
+            },
+            {
+              "name": "rhat",
+              "title": "R-hat",
+              "type": "number"
+            },
+            {
+              "name": "neff",
+              "title": "ESS",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "term": "(Intercept)",
+              "estimate": 2.941267640429,
+              "se": 0.04137234799443,
+              "lowerCI": 2.857365598879,
+              "upperCI": 3.022822683556,
+              "rhat": 1.015111619107,
+              "neff": 55.247573243025
+            },
+            {
+              "term": "TimeOfDay1",
+              "estimate": 0.06183142563396,
+              "se": 0.018511941985,
+              "lowerCI": 0.02838810933006,
+              "upperCI": 0.09639406021426,
+              "rhat": 0.9984157837901,
+              "neff": 398.983388384246
+            }
+          ]
+        },
+        "stanovaTimeOfDay": {
+          "title": "Model Summary: TimeOfDay",
+          "columns": [
+            {
+              "name": "Variable",
+              "title": "Variable",
+              "type": "number"
+            },
+            {
+              "name": "Mean",
+              "title": "Mean",
+              "type": "number"
+            },
+            {
+              "name": "MAD_SD",
+              "title": "MAD_SD",
+              "type": "number"
+            },
+            {
+              "name": "2.5%",
+              "title": "2.5%",
+              "type": "number"
+            },
+            {
+              "name": "97.5%",
+              "title": "97.5%",
+              "type": "number"
+            },
+            {
+              "name": "rhat",
+              "title": "rhat",
+              "type": "number"
+            },
+            {
+              "name": "ess_bulk",
+              "title": "ess_bulk",
+              "type": "number"
+            },
+            {
+              "name": "ess_tail",
+              "title": "ess_tail",
+              "type": "number"
+            },
+            {
+              "name": "level",
+              "title": "level",
+              "type": "string"
+            }
+          ],
+          "rows": [
+            {
+              "Variable": "TimeOfDay Evening",
+              "Mean": -0.04372142035621,
+              "MAD_SD": 0.01273283121054,
+              "2.5%": -0.06816089364361,
+              "97.5%": -0.02007342461235,
+              "rhat": 1.000076599745,
+              "ess_bulk": 407.559648756259,
+              "ess_tail": 312.504956305213,
+              "level": "1"
+            },
+            {
+              "Variable": "TimeOfDay Morning",
+              "Mean": 0.04372142035621,
+              "MAD_SD": 0.01273283121054,
+              "2.5%": 0.02007342461235,
+              "97.5%": 0.06816089364361,
+              "rhat": 1.000076599745,
+              "ess_bulk": 407.559648756259,
+              "ess_tail": 312.504956305213,
+              "level": "2"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

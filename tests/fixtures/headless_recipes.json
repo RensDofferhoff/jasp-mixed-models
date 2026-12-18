@@ -1,0 +1,39 @@
+{
+  "default_dataset": "debug.csv",
+  "analyses": {
+    "MixedModelsLMM": {
+      "options": {
+        "dependent": "contNormal",
+        "fixedVariables": ["contGamma", "facExperim"],
+        "randomVariables": ["facGender"]
+      }
+    },
+    "MixedModelsGLMM": {
+      "options": {
+        "dependent": "contBinom",
+        "fixedVariables": ["contNormal", "contGamma"],
+        "randomVariables": ["facGender"]
+      }
+    },
+    "MixedModelsBLMM": {
+      "options": {
+        "dependent": "contNormal",
+        "fixedVariables": ["contGamma"],
+        "randomVariables": ["facGender"],
+        "mcmcBurnin": 100,
+        "mcmcSamples": 200,
+        "mcmcChains": 1
+      }
+    },
+    "MixedModelsBGLMM": {
+      "options": {
+        "dependent": "contBinom",
+        "fixedVariables": ["contNormal", "contExpon"],
+        "randomVariables": ["facGender", "facExperim"],
+        "mcmcBurnin": 100,
+        "mcmcSamples": 200,
+        "mcmcChains": 1
+      }
+    }
+  }
+}
