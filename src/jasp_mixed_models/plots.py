@@ -895,7 +895,7 @@ def emit_diagnostic_plots(
             col_e = alt.Color("chain:N", title="Chain", legend=alt.Legend(title="Chain"))
             l_area = (
                 alt.Chart(ddf)
-                .mark_area(opacity=0.25)
+                .mark_area(opacity=0.25, clip=True)
                 .encode(
                     x=alt.X("x:Q", title=lbl, scale=alt.Scale(zero=False)),
                     y=alt.Y("density:Q", title="Density", stack=None),
@@ -904,7 +904,7 @@ def emit_diagnostic_plots(
             )
             l_line = (
                 alt.Chart(ddf)
-                .mark_line(strokeWidth=1.8)
+                .mark_line(strokeWidth=1.8, clip=True)
                 .encode(
                     x=alt.X("x:Q", title=lbl, scale=alt.Scale(zero=False)),
                     y=alt.Y("density:Q", title="Density"),
