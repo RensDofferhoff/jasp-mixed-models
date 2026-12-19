@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import contextvars
+import inspect
 import itertools
 import math
+import threading
 from typing import Any, Mapping, Sequence
 
 import numpy as np
@@ -41,6 +44,10 @@ from ._options import MixedModelsBGLMMOptions, MixedModelsBLMMOptions
 from .plots import emit_diagnostic_plots, emit_effects_plots
 
 
+BAYESIAN_LMM_MAX_ROWS = 150_000
+BAYESIAN_GLMM_MAX_ROWS = 25_000
+
+
 def _import_jaspbayes() -> Any:
     try:
         import jaspbayes_rs as jb  # type: ignore[import-not-found]
@@ -49,6 +56,23 @@ def _import_jaspbayes() -> Any:
             "jaspbayes_rs is required for Bayesian Mixed Models."
         ) from exc
     return jb
+
+
+def _call_with_optional_progress(fn: Any, kwargs: dict[str, Any], progress_cb: Any) -> Any:
+    """Invoke a `jaspbayes_rs` fitter with `progress_callback` when supported by the installed wheel."""
+    try:
+        sig = inspect.signature(fn)
+        if "progress_callback" in sig.parameters:
+            return fn(**kwargs, progress_callback=progress_cb)
+        return fn(**kwargs)
+    except (TypeError, ValueError):
+        pass
+    try:
+        return fn(**kwargs, progress_callback=progress_cb)
+    except TypeError as exc:
+        if "progress_callback" in str(exc):
+            return fn(**kwargs)
+        raise
 
 
 def _type7_quantiles(sorted_vals: np.ndarray, probs: Sequence[float]) -> list[float]:
@@ -279,56 +303,83 @@ def _fit_bayes_impl(
     y_list = y.tolist()
     ft_payload = [list(t) for t in fixed_terms_safe]
 
-    if kind == "BLMM":
-        fit = jb.fit_blmm(
-            y=y_list,
-            random_effects=re_payload,
-            fixed_factors=fixed_factors or None,
-            random_factors=random_factors or None,
-            covariates=covariates or None,
-            fixed_terms=ft_payload,
-            include_intercept=True,
-            prune_inestimable_slopes=True,
-            chains=int(mcmc_chains),
-            iter=int(mcmc_samples),
-            warmup=int(mcmc_burnin),
-            adapt_delta=float(mcmc_adapt_delta),
-            max_treedepth=int(mcmc_max_treedepth),
-            ci_level=0.95,
-            use_low_rank_mass_matrix=True,
-            seed=eff_seed,
-            factor_levels=factor_levels_safe or None,
-        )
-        eff_link = "identity"
-    else:
-        assert family is not None and link is not None
-        trials_col = None
-        if family == "binomial":
-            covariates["__trials_w"] = trials.tolist()
-            trials_col = "__trials_w"
-        fit = jb.fit_bglmm(
-            y=y_list,
-            random_effects=re_payload,
-            family=family,
-            link=link,
-            trials_col=trials_col,
-            fixed_factors=fixed_factors or None,
-            random_factors=random_factors or None,
-            covariates=covariates or None,
-            fixed_terms=ft_payload,
-            include_intercept=True,
-            prune_inestimable_slopes=True,
-            chains=int(mcmc_chains),
-            iter=int(mcmc_samples),
-            warmup=int(mcmc_burnin),
-            adapt_delta=float(mcmc_adapt_delta),
-            max_treedepth=int(mcmc_max_treedepth),
-            ci_level=0.95,
-            use_low_rank_mass_matrix=True,
-            seed=eff_seed,
-            factor_levels=factor_levels_safe or None,
-        )
-        eff_link = link
+    py_ctx = contextvars.copy_context()
+    cb_lock = threading.Lock()
+
+    with jasp.progress("Sampling NUTS chains…", total=100.0, min_interval_s=0.15) as pbar:
+        def _on_rust_progress(done: int, total: int, phase: str) -> bool:
+            def _update() -> bool:
+                jasp.check_cancelled()
+                frac = min(1.0, max(0.0, float(done) / float(max(total, 1))))
+                if "WAIC" in phase or "LOO" in phase:
+                    pct = 85.0 + 15.0 * frac
+                else:
+                    pct = 85.0 * frac
+                msg = f"{phase} ({done:,}/{total:,})" if done > 0 else phase
+                pbar.set(pct, message=msg)
+                return True
+
+            with cb_lock:
+                return py_ctx.run(_update)
+
+        if kind == "BLMM":
+            fit = _call_with_optional_progress(
+                jb.fit_blmm,
+                dict(
+                    y=y_list,
+                    random_effects=re_payload,
+                    fixed_factors=fixed_factors or None,
+                    random_factors=random_factors or None,
+                    covariates=covariates or None,
+                    fixed_terms=ft_payload,
+                    include_intercept=True,
+                    prune_inestimable_slopes=True,
+                    chains=int(mcmc_chains),
+                    iter=int(mcmc_samples),
+                    warmup=int(mcmc_burnin),
+                    adapt_delta=float(mcmc_adapt_delta),
+                    max_treedepth=int(mcmc_max_treedepth),
+                    ci_level=0.95,
+                    use_low_rank_mass_matrix=True,
+                    seed=eff_seed,
+                    factor_levels=factor_levels_safe or None,
+                ),
+                _on_rust_progress,
+            )
+            eff_link = "identity"
+        else:
+            assert family is not None and link is not None
+            trials_col = None
+            if family == "binomial":
+                covariates["__trials_w"] = trials.tolist()
+                trials_col = "__trials_w"
+            fit = _call_with_optional_progress(
+                jb.fit_bglmm,
+                dict(
+                    y=y_list,
+                    random_effects=re_payload,
+                    family=family,
+                    link=link,
+                    trials_col=trials_col,
+                    fixed_factors=fixed_factors or None,
+                    random_factors=random_factors or None,
+                    covariates=covariates or None,
+                    fixed_terms=ft_payload,
+                    include_intercept=True,
+                    prune_inestimable_slopes=True,
+                    chains=int(mcmc_chains),
+                    iter=int(mcmc_samples),
+                    warmup=int(mcmc_burnin),
+                    adapt_delta=float(mcmc_adapt_delta),
+                    max_treedepth=int(mcmc_max_treedepth),
+                    ci_level=0.95,
+                    use_low_rank_mass_matrix=True,
+                    seed=eff_seed,
+                    factor_levels=factor_levels_safe or None,
+                ),
+                _on_rust_progress,
+            )
+            eff_link = link
 
     # Build matching `CompiledFixedDesign` for contr.bayes reference grids & CI recomputation
     prep_stub = PreparedMixedData(
@@ -752,6 +803,25 @@ def _run_bayesian_mm(
             level="info",
         )
         return report
+
+    max_rows = BAYESIAN_GLMM_MAX_ROWS if is_glm else BAYESIAN_LMM_MAX_ROWS
+    jasp.check_limit(
+        "rows",
+        len(prep.y),
+        max_rows,
+        step_id="bayesian_mixed_model",
+        title=(
+            "Bayesian Generalized Linear Mixed Models (MCMC)"
+            if is_glm
+            else "Bayesian Linear Mixed Models (MCMC)"
+        ),
+        overridable=True,
+        message=(
+            f"Bayesian mixed model MCMC sampling on {len(prep.y):,} rows exceeds the default "
+            f"interactive limit of {max_rows:,} rows and may take longer to run. "
+            "Click 'Run anyway' to proceed."
+        ),
+    )
 
     bayes_kwargs: dict[str, Any] = dict(
         y=prep.y,

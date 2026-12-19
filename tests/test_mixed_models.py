@@ -885,3 +885,135 @@ def test_layer3_d11_bayesian_diagnostics_and_families(tmp_path: Path) -> None:
             },
             cancel_event=ev,
         )
+
+
+def test_blmm_row_limit_progress_and_mid_nuts_cancellation(tmp_path: Path) -> None:
+    """Verify BLMM soft row guardrail (150k) & BGLMM (25k), live NUTS/LOO progress ticks, and mid-run cancellation."""
+    from jasp_mixed_models.bayesian import BAYESIAN_GLMM_MAX_ROWS, BAYESIAN_LMM_MAX_ROWS
+
+    # 1. Soft row guardrail (> 150k rows for BLMM) returns overridable warning callout without running MCMC.
+    n_big = BAYESIAN_LMM_MAX_ROWS + 5
+    rng = np.random.default_rng(42)
+    big_df = pl.DataFrame(
+        {
+            "y": rng.normal(0.0, 1.0, size=n_big).tolist(),
+            "g": (["A", "B"] * ((n_big // 2) + 1))[:n_big],
+            "grp": (["G1", "G2", "G3"] * ((n_big // 3) + 1))[:n_big],
+        }
+    )
+    res_lim = jt.run(
+        jasp_mixed_models.MODULE.analyses["MixedModelsBLMM"],
+        big_df,
+        {
+            "dependent": "y",
+            "fixedVariables": ["g"],
+            "randomVariables": ["grp"],
+            "fixedEffects": [{"components": ["g"]}],
+            "mcmcChains": 2,
+            "mcmcBurnin": 50,
+            "mcmcSamples": 100,
+            "setSeed": True,
+            "seed": 1,
+        },
+    )
+    jt.assert_valid_document(res_lim.document)
+    limit_nodes = [
+        n
+        for n in res_lim.document.nodes
+        if getattr(n, "type", None) == "callout" and getattr(n, "limitInfo", None) is not None
+    ]
+    assert len(limit_nodes) == 1
+    li = limit_nodes[0].limitInfo
+    assert li is not None
+    assert li.stepId == "bayesian_mixed_model"
+    assert li.metric == "rows"
+    assert li.actual == n_big
+    assert li.limit == BAYESIAN_LMM_MAX_ROWS
+    assert li.overridable is True
+
+    # 1b. BGLMM retains the tighter 25k-row soft guardrail.
+    n_glm_big = BAYESIAN_GLMM_MAX_ROWS + 5
+    glm_big_df = pl.DataFrame(
+        {
+            "y": ([0, 1] * ((n_glm_big // 2) + 1))[:n_glm_big],
+            "g": (["A", "B"] * ((n_glm_big // 2) + 1))[:n_glm_big],
+            "grp": (["G1", "G2", "G3"] * ((n_glm_big // 3) + 1))[:n_glm_big],
+        }
+    )
+    res_glm_lim = jt.run(
+        jasp_mixed_models.MODULE.analyses["MixedModelsBGLMM"],
+        glm_big_df,
+        {
+            "dependent": "y",
+            "fixedVariables": ["g"],
+            "randomVariables": ["grp"],
+            "family": "bernoulli",
+            "link": "logit",
+            "fixedEffects": [{"components": ["g"]}],
+            "mcmcChains": 2,
+            "mcmcBurnin": 50,
+            "mcmcSamples": 100,
+            "setSeed": True,
+            "seed": 1,
+        },
+    )
+    jt.assert_valid_document(res_glm_lim.document)
+    glm_lim_nodes = [
+        n
+        for n in res_glm_lim.document.nodes
+        if getattr(n, "type", None) == "callout" and getattr(n, "limitInfo", None) is not None
+    ]
+    assert len(glm_lim_nodes) == 1
+    assert glm_lim_nodes[0].limitInfo is not None
+    assert glm_lim_nodes[0].limitInfo.limit == BAYESIAN_GLMM_MAX_ROWS
+
+    # 2. Progress ticks stream across NUTS sampling and WAIC/PSIS-LOO phases.
+    small_df = big_df.head(180)
+    res_prog = jt.run(
+        jasp_mixed_models.MODULE.analyses["MixedModelsBLMM"],
+        small_df,
+        {
+            "dependent": "y",
+            "fixedVariables": ["g"],
+            "randomVariables": ["grp"],
+            "fixedEffects": [{"components": ["g"]}],
+            "mcmcChains": 2,
+            "mcmcBurnin": 150,
+            "mcmcSamples": 300,
+            "setSeed": True,
+            "seed": 1,
+            "modelSummary": True,
+        },
+    )
+    jt.assert_valid_document(res_prog.document)
+    assert len(res_prog.progress_events) >= 2
+    assert any("Sampling NUTS" in ev.message for ev in res_prog.progress_events)
+
+    # 3. Cooperative mid-run cancellation raises CancelledError promptly via Rust progress callback.
+    cancel_ds = jt.make_dataset(big_df.head(40_000), tmp_path / "big_cancel.arrow")
+    cancel_ev = threading.Event()
+    ticks_seen: list[str] = []
+
+    def _cancel_on_first_tick(ev: jasp.ProgressEvent) -> None:
+        ticks_seen.append(ev.message)
+        cancel_ev.set()
+
+    with pytest.raises(jasp.CancelledError):
+        jasp.run_analysis(
+            jasp_mixed_models.MODULE.analyses["MixedModelsBLMM"],
+            cancel_ds,
+            {
+                "dependent": "y",
+                "fixedVariables": ["g"],
+                "randomVariables": ["grp"],
+                "fixedEffects": [{"components": ["g"]}],
+                "mcmcChains": 3,
+                "mcmcBurnin": 1000,
+                "mcmcSamples": 2000,
+                "setSeed": True,
+                "seed": 1,
+            },
+            cancel_event=cancel_ev,
+            on_progress=_cancel_on_first_tick,
+        )
+    assert len(ticks_seen) >= 1
