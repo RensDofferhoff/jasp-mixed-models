@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass, field
+import hashlib
 import itertools
 import math
 import operator
@@ -807,13 +808,21 @@ def prepare_mixed_data(
     else:
         y_arr = _series_to_float64(df.get_column(dep_col))
 
-    # Short ASCII safe variable aliases (`v01`, `v02`, ...) — zero D11 tokens ever reach models!
+    # Deterministic order-independent ASCII safe variable aliases (`v_<hash>`) — zero D11 tokens ever reach models!
     other_cols = [c for c in req_cols if c not in (dep_col, agg_col)]
     orig_to_safe: dict[str, str] = {dep_col: "y"}
     if agg_col:
         orig_to_safe[agg_col] = "w"
-    for idx, oc in enumerate(other_cols, start=1):
-        orig_to_safe[oc] = f"v{idx:02d}"
+    used_safe: set[str] = set(orig_to_safe.values())
+    for oc in sorted(other_cols):
+        digest = hashlib.blake2b(oc.encode("utf-8"), digest_size=4).hexdigest()
+        cand = f"v_{digest}"
+        suffix = 1
+        while cand in used_safe:
+            cand = f"v_{digest}_{suffix}"
+            suffix += 1
+        orig_to_safe[oc] = cand
+        used_safe.add(cand)
 
     safe_to_orig = {s: o for o, s in orig_to_safe.items()}
     safe_to_display = {s: _disp(o) for o, s in orig_to_safe.items()}

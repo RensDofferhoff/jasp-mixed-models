@@ -1026,7 +1026,8 @@ def fit_glmm(
     )
 
 
-def glmm_anova_tests(
+def glmm_anova_from_fit(
+    full_fit: GlmmFitResult,
     design: CompiledFixedDesign,
     y: np.ndarray,
     w: np.ndarray,
@@ -1035,31 +1036,13 @@ def glmm_anova_tests(
     family: str,
     link: str,
     anova_type: str,
-    test_method: str,
     intercept_test: bool,
-    bootstrap_samples: int,
-    seed: int | None,
-) -> tuple[GlmmFitResult, list[dict[str, Any]]]:
-    """Fit full GLMM and compute Type II/III LRT or parametric bootstrap (Gaussian only)."""
-    if test_method == "parametricBootstrap" and family != "gaussian":
-        raise ValueError(
-            f"Parametric bootstrap is not supported for {family} family. "
-            "Please use a different test method (e.g., likelihood ratio test)."
-        )
-    if family == "binomial" and len(design.term_labels) == 0:
-        raise ValueError(
-            "Mixed-effects models with a fixed intercept only are not supported for aggregated binomial family."
-        )
-
-    full_fit = fit_glmm(
-        design.X, y, w, design.col_names, blocks, family=family, link=link, compute_hessian_vcov=True
-    )
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Compute deterministic Type II/III LRT rows from a pre-fitted GLMM."""
     if len(design.term_labels) == 0:
-        return full_fit, []
+        return [], []
 
     rows: list[dict[str, Any]] = []
-    rng = np.random.default_rng(seed) if test_method == "parametricBootstrap" else None
-
     tests_to_run: list[tuple[str, slice, list[str]]] = []
     if intercept_test and design.include_intercept and anova_type == "3":
         tests_to_run.append(("(Intercept)", slice(0, 1), []))
@@ -1067,6 +1050,7 @@ def glmm_anova_tests(
         tests_to_run.append((t_lbl, t_slice, t_comps))
 
     alt_cache: dict[tuple[int, ...], GlmmFitResult] = {}
+    lrt_terms: list[dict[str, Any]] = []
     for t_lbl, t_slice, t_comps in tests_to_run:
         jasp.check_cancelled()
         higher_drop: set[int] = set()
@@ -1104,48 +1088,135 @@ def glmm_anova_tests(
 
         df_chi = len(fit_alt.keep_cols) - len(fit_null.keep_cols)
         if df_chi <= 0:
-            rows.append(
-                {
-                    "effect_raw": t_lbl,
-                    "df_val": 0,
-                    "stat": float("nan"),
-                    "pval": float("nan"),
-                    "pval_boot": float("nan"),
-                }
-            )
+            row = {
+                "effect_raw": t_lbl,
+                "df_val": 0,
+                "stat": float("nan"),
+                "pval": float("nan"),
+                "pval_boot": float("nan"),
+            }
+            rows.append(row)
+            lrt_terms.append({"row": row, "df_chi": 0})
             continue
         chisq = max(0.0, 2.0 * (fit_alt.loglik - fit_null.loglik))
         pval = float(stats.chi2.sf(chisq, df=df_chi))
-
-        pval_boot = float("nan")
-        if test_method == "parametricBootstrap" and rng is not None and family == "gaussian":
-            Z_csc, q_tot = _build_sparse_Z(fit_null.n_obs, blocks)
-            t_null_list = _unpack_T_list(fit_null.theta, blocks)
-            X_null_k = design.X[:, cols_null][:, fit_null.keep_cols]
-            mean_fixed = X_null_k @ fit_null.beta if X_null_k.shape[1] > 0 else np.zeros(fit_null.n_obs)
-            ge_count = 0
-            for b_idx in range(bootstrap_samples):
-                if (b_idx & 15) == 0:
-                    jasp.check_cancelled()
-                u_sim = rng.normal(size=q_tot)
-                b_sim = _apply_lambda_right(u_sim, t_null_list, blocks, transpose=False) if q_tot > 0 else np.empty(0)
-                eta_sim = mean_fixed + (Z_csc @ b_sim if q_tot > 0 else 0.0)
-                mu_sim = _clamp_mu(family, link, eta_sim)
-                y_sim = mu_sim + rng.normal(scale=fit_null.sigma, size=fit_null.n_obs)
-                fa = fit_glmm(design.X[:, cols_alt], y_sim, w, [design.col_names[c] for c in cols_alt], blocks, family=family, link=link, theta_start=fit_alt.theta, compute_hessian_vcov=False)
-                fn = fit_glmm(design.X[:, cols_null], y_sim, w, [design.col_names[c] for c in cols_null], blocks, family=family, link=link, theta_start=fit_null.theta, compute_hessian_vcov=False)
-                if max(0.0, 2.0 * (fa.loglik - fn.loglik)) >= chisq - 1e-10:
-                    ge_count += 1
-            pval_boot = float((1 + ge_count) / (1 + bootstrap_samples))
-
-        rows.append(
+        row = {
+            "effect_raw": t_lbl,
+            "df_val": int(df_chi),
+            "stat": float(chisq),
+            "pval": pval,
+            "pval_boot": float("nan"),
+        }
+        rows.append(row)
+        lrt_terms.append(
             {
-                "effect_raw": t_lbl,
-                "df_val": int(df_chi),
-                "stat": float(chisq),
-                "pval": pval,
-                "pval_boot": pval_boot,
+                "row": row,
+                "df_chi": int(df_chi),
+                "cols_alt": cols_alt,
+                "cols_null": cols_null,
+                "fit_alt": fit_alt,
+                "fit_null": fit_null,
+                "chisq": float(chisq),
             }
         )
 
+    return rows, lrt_terms
+
+
+def glmm_parametric_bootstrap_from_lrt(
+    design: CompiledFixedDesign,
+    w: np.ndarray,
+    blocks: Sequence[CompiledRandomBlock],
+    lrt_terms: Sequence[Mapping[str, Any]],
+    *,
+    family: str,
+    link: str,
+    bootstrap_samples: int,
+    seed: int | None,
+) -> list[dict[str, Any]]:
+    """Run Gaussian GLMM parametric bootstrap LRT p-values from pre-fitted null/alt models."""
+    rng = np.random.default_rng(seed)
+    out_rows: list[dict[str, Any]] = []
+    for item in lrt_terms:
+        row = dict(item["row"])
+        if int(item["df_chi"]) <= 0 or family != "gaussian":
+            out_rows.append(row)
+            continue
+        cols_alt = item["cols_alt"]
+        cols_null = item["cols_null"]
+        fit_alt: GlmmFitResult = item["fit_alt"]
+        fit_null: GlmmFitResult = item["fit_null"]
+        chisq = float(item["chisq"])
+        Z_csc, q_tot = _build_sparse_Z(fit_null.n_obs, blocks)
+        t_null_list = _unpack_T_list(fit_null.theta, blocks)
+        X_null_k = design.X[:, cols_null][:, fit_null.keep_cols]
+        mean_fixed = X_null_k @ fit_null.beta if X_null_k.shape[1] > 0 else np.zeros(fit_null.n_obs)
+        ge_count = 0
+        for b_idx in range(bootstrap_samples):
+            if (b_idx & 15) == 0:
+                jasp.check_cancelled()
+            u_sim = rng.normal(size=q_tot)
+            b_sim = _apply_lambda_right(u_sim, t_null_list, blocks, transpose=False) if q_tot > 0 else np.empty(0)
+            eta_sim = mean_fixed + (Z_csc @ b_sim if q_tot > 0 else 0.0)
+            mu_sim = _clamp_mu(family, link, eta_sim)
+            y_sim = mu_sim + rng.normal(scale=fit_null.sigma, size=fit_null.n_obs)
+            fa = fit_glmm(design.X[:, cols_alt], y_sim, w, [design.col_names[c] for c in cols_alt], blocks, family=family, link=link, theta_start=fit_alt.theta, compute_hessian_vcov=False)
+            fn = fit_glmm(design.X[:, cols_null], y_sim, w, [design.col_names[c] for c in cols_null], blocks, family=family, link=link, theta_start=fit_null.theta, compute_hessian_vcov=False)
+            if max(0.0, 2.0 * (fa.loglik - fn.loglik)) >= chisq - 1e-10:
+                ge_count += 1
+        row["pval_boot"] = float((1 + ge_count) / (1 + bootstrap_samples))
+        out_rows.append(row)
+    return out_rows
+
+
+def glmm_anova_tests(
+    design: CompiledFixedDesign,
+    y: np.ndarray,
+    w: np.ndarray,
+    blocks: Sequence[CompiledRandomBlock],
+    *,
+    family: str,
+    link: str,
+    anova_type: str,
+    test_method: str,
+    intercept_test: bool,
+    bootstrap_samples: int,
+    seed: int | None,
+) -> tuple[GlmmFitResult, list[dict[str, Any]]]:
+    """Fit full GLMM and compute Type II/III LRT or parametric bootstrap (Gaussian only)."""
+    if test_method == "parametricBootstrap" and family != "gaussian":
+        raise ValueError(
+            f"Parametric bootstrap is not supported for {family} family. "
+            "Please use a different test method (e.g., likelihood ratio test)."
+        )
+    if family == "binomial" and len(design.term_labels) == 0:
+        raise ValueError(
+            "Mixed-effects models with a fixed intercept only are not supported for aggregated binomial family."
+        )
+
+    full_fit = fit_glmm(
+        design.X, y, w, design.col_names, blocks, family=family, link=link, compute_hessian_vcov=True
+    )
+    rows, lrt_terms = glmm_anova_from_fit(
+        full_fit,
+        design,
+        y,
+        w,
+        blocks,
+        family=family,
+        link=link,
+        anova_type=anova_type,
+        intercept_test=intercept_test,
+    )
+    if test_method == "parametricBootstrap" and lrt_terms:
+        rows = glmm_parametric_bootstrap_from_lrt(
+            design,
+            w,
+            blocks,
+            lrt_terms,
+            family=family,
+            link=link,
+            bootstrap_samples=bootstrap_samples,
+            seed=seed,
+        )
     return full_fit, rows

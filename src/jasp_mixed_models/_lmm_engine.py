@@ -1313,7 +1313,8 @@ def _sas_type2_L_matrix(
     return L_out[valid, :]
 
 
-def lmm_anova_tests(
+def lmm_anova_from_fit(
+    full_fit: LmmFitResult,
     design: CompiledFixedDesign,
     y: np.ndarray,
     blocks: Sequence[CompiledRandomBlock],
@@ -1321,17 +1322,16 @@ def lmm_anova_tests(
     anova_type: str,
     test_method: str,
     intercept_test: bool,
-    bootstrap_samples: int,
-    seed: int | None,
     prep: PreparedMixedData | None = None,
-) -> tuple[LmmFitResult, list[dict[str, Any]]]:
-    """Fit full LMM and run Type II/III ANOVA (`satterthwaite`, `kenwardRoger`, `likelihoodRatioTest`, `parametricBootstrap`)."""
-    use_reml = test_method in ("satterthwaite", "kenwardRoger")
-    s2d = prep.safe_to_display if prep is not None else None
-    full_fit = fit_lmm(design.X, y, design.col_names, blocks, reml=use_reml, safe_to_display=s2d)
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Compute deterministic Type II/III ANOVA rows from a pre-fitted LMM.
 
+    Returns `(anova_rows, lrt_terms)`. For `test_method in ("satterthwaite", "kenwardRoger")`,
+    `lrt_terms` is empty. For `likelihoodRatioTest` / `parametricBootstrap`, `lrt_terms`
+    carries the fitted null/alt models so parametric bootstrap can run in its own step.
+    """
     if len(design.term_labels) == 0:
-        return full_fit, []
+        return [], []
 
     rows: list[dict[str, Any]] = []
 
@@ -1381,10 +1381,9 @@ def lmm_anova_tests(
                     "pval_boot": float("nan"),
                 }
             )
-        return full_fit, rows
+        return rows, []
 
-    # Likelihood Ratio Test / Parametric Bootstrap (ML fits)
-    rng = np.random.default_rng(seed) if test_method == "parametricBootstrap" else None
+    # Likelihood Ratio Test (ML fits)
     tests_to_run: list[tuple[str, slice, list[str]]] = []
     if intercept_test and design.include_intercept and anova_type == "3":
         tests_to_run.append(("(Intercept)", slice(0, 1), []))
@@ -1392,6 +1391,7 @@ def lmm_anova_tests(
         tests_to_run.append((t_lbl, t_slice, t_comps))
 
     alt_cache: dict[tuple[int, ...], LmmFitResult] = {}
+    lrt_terms: list[dict[str, Any]] = []
     for t_lbl, t_slice, t_comps in tests_to_run:
         jasp.check_cancelled()
         if anova_type == "2" and t_comps:
@@ -1434,77 +1434,146 @@ def lmm_anova_tests(
 
         df_chi = len(fit_alt.keep_cols) - len(fit_null.keep_cols)
         if df_chi <= 0:
-            rows.append(
-                {
-                    "effect_raw": t_lbl,
-                    "df_val": 0,
-                    "stat": float("nan"),
-                    "pval": float("nan"),
-                    "pval_boot": float("nan"),
-                }
-            )
+            row = {
+                "effect_raw": t_lbl,
+                "df_val": 0,
+                "stat": float("nan"),
+                "pval": float("nan"),
+                "pval_boot": float("nan"),
+            }
+            rows.append(row)
+            lrt_terms.append({"row": row, "df_chi": 0})
             continue
         chisq = max(0.0, 2.0 * (fit_alt.loglik - fit_null.loglik))
         pval = float(stats.chi2.sf(chisq, df=df_chi))
-
-        pval_boot = float("nan")
-        if test_method == "parametricBootstrap" and rng is not None:
-            # Fast parametric bootstrap reusing precomputed Z^T Z, Z^T X, X^T X!
-            X_alt_k = design.X[:, cols_alt][:, fit_alt.keep_cols]
-            X_null_k = design.X[:, cols_null][:, fit_null.keep_cols]
-            t_null_list = _unpack_T_list(fit_null.theta, blocks)
-            mean_fixed = X_null_k @ fit_null.beta if X_null_k.shape[1] > 0 else np.zeros(fit_null.n_obs)
-            pre_alt = fit_alt.pre
-            pre_null = fit_null.pre
-
-            ge_count = 0
-            n_obs = fit_null.n_obs
-            for b_idx in range(bootstrap_samples):
-                if (b_idx & 15) == 0:
-                    jasp.check_cancelled()
-                u_sim = rng.normal(size=pre_null.q_tot)
-                b_sim = (
-                    _apply_lambda_right(u_sim, t_null_list, blocks, transpose=False)
-                    if pre_null.q_tot > 0
-                    else np.empty(0)
-                )
-                y_sim = (
-                    mean_fixed
-                    + (pre_null.Z_csc @ b_sim if pre_null.q_tot > 0 else 0.0)
-                    + rng.normal(scale=fit_null.sigma, size=n_obs)
-                )
-                yty_s = float(np.dot(y_sim, y_sim))
-                gzy_s = np.asarray(pre_null.Z_csc.T @ y_sim, dtype=np.float64) if pre_null.q_tot > 0 else np.empty(0)
-
-                pre_a_b = _PrecomputedCross(
-                    n_obs=n_obs, p=pre_alt.p, q_tot=pre_alt.q_tot,
-                    Z_csc=pre_alt.Z_csc, G_zz=pre_alt.G_zz, G_zx=pre_alt.G_zx,
-                    g_zy=gzy_s, G_xx=pre_alt.G_xx, g_xy=X_alt_k.T @ y_sim, yty=yty_s,
-                )
-                pre_n_b = _PrecomputedCross(
-                    n_obs=n_obs, p=pre_null.p, q_tot=pre_null.q_tot,
-                    Z_csc=pre_null.Z_csc, G_zz=pre_null.G_zz, G_zx=pre_null.G_zx,
-                    g_zy=gzy_s, G_xx=pre_null.G_xx, g_xy=X_null_k.T @ y_sim, yty=yty_s,
-                )
-                _, ev_a, _, _ = _optimize_theta(
-                    pre_a_b, blocks, reml=False, theta_start=fit_alt.theta, polish=False
-                )
-                _, ev_n, _, _ = _optimize_theta(
-                    pre_n_b, blocks, reml=False, theta_start=fit_null.theta, polish=False
-                )
-                stat_b = max(0.0, ev_n.crit - ev_a.crit)
-                if stat_b >= chisq - 1e-10:
-                    ge_count += 1
-            pval_boot = float((1 + ge_count) / (1 + bootstrap_samples))
-
-        rows.append(
+        row = {
+            "effect_raw": t_lbl,
+            "df_val": int(df_chi),
+            "stat": float(chisq),
+            "pval": pval,
+            "pval_boot": float("nan"),
+        }
+        rows.append(row)
+        lrt_terms.append(
             {
-                "effect_raw": t_lbl,
-                "df_val": int(df_chi),
-                "stat": float(chisq),
-                "pval": pval,
-                "pval_boot": pval_boot,
+                "row": row,
+                "df_chi": int(df_chi),
+                "cols_alt": cols_alt,
+                "cols_null": cols_null,
+                "fit_alt": fit_alt,
+                "fit_null": fit_null,
+                "chisq": float(chisq),
             }
         )
 
+    return rows, lrt_terms
+
+
+def lmm_parametric_bootstrap_from_lrt(
+    design: CompiledFixedDesign,
+    blocks: Sequence[CompiledRandomBlock],
+    lrt_terms: Sequence[Mapping[str, Any]],
+    *,
+    bootstrap_samples: int,
+    seed: int | None,
+) -> list[dict[str, Any]]:
+    """Run parametric bootstrap LRT p-values from pre-fitted null/alt models."""
+    rng = np.random.default_rng(seed)
+    out_rows: list[dict[str, Any]] = []
+    for item in lrt_terms:
+        row = dict(item["row"])
+        if int(item["df_chi"]) <= 0:
+            out_rows.append(row)
+            continue
+        cols_alt = item["cols_alt"]
+        cols_null = item["cols_null"]
+        fit_alt: LmmFitResult = item["fit_alt"]
+        fit_null: LmmFitResult = item["fit_null"]
+        chisq = float(item["chisq"])
+
+        # Fast parametric bootstrap reusing precomputed Z^T Z, Z^T X, X^T X!
+        X_alt_k = design.X[:, cols_alt][:, fit_alt.keep_cols]
+        X_null_k = design.X[:, cols_null][:, fit_null.keep_cols]
+        t_null_list = _unpack_T_list(fit_null.theta, blocks)
+        mean_fixed = X_null_k @ fit_null.beta if X_null_k.shape[1] > 0 else np.zeros(fit_null.n_obs)
+        pre_alt = fit_alt.pre
+        pre_null = fit_null.pre
+
+        ge_count = 0
+        n_obs = fit_null.n_obs
+        for b_idx in range(bootstrap_samples):
+            if (b_idx & 15) == 0:
+                jasp.check_cancelled()
+            u_sim = rng.normal(size=pre_null.q_tot)
+            b_sim = (
+                _apply_lambda_right(u_sim, t_null_list, blocks, transpose=False)
+                if pre_null.q_tot > 0
+                else np.empty(0)
+            )
+            y_sim = (
+                mean_fixed
+                + (pre_null.Z_csc @ b_sim if pre_null.q_tot > 0 else 0.0)
+                + rng.normal(scale=fit_null.sigma, size=n_obs)
+            )
+            yty_s = float(np.dot(y_sim, y_sim))
+            gzy_s = np.asarray(pre_null.Z_csc.T @ y_sim, dtype=np.float64) if pre_null.q_tot > 0 else np.empty(0)
+
+            pre_a_b = _PrecomputedCross(
+                n_obs=n_obs, p=pre_alt.p, q_tot=pre_alt.q_tot,
+                Z_csc=pre_alt.Z_csc, G_zz=pre_alt.G_zz, G_zx=pre_alt.G_zx,
+                g_zy=gzy_s, G_xx=pre_alt.G_xx, g_xy=X_alt_k.T @ y_sim, yty=yty_s,
+            )
+            pre_n_b = _PrecomputedCross(
+                n_obs=n_obs, p=pre_null.p, q_tot=pre_null.q_tot,
+                Z_csc=pre_null.Z_csc, G_zz=pre_null.G_zz, G_zx=pre_null.G_zx,
+                g_zy=gzy_s, G_xx=pre_null.G_xx, g_xy=X_null_k.T @ y_sim, yty=yty_s,
+            )
+            _, ev_a, _, _ = _optimize_theta(
+                pre_a_b, blocks, reml=False, theta_start=fit_alt.theta, polish=False
+            )
+            _, ev_n, _, _ = _optimize_theta(
+                pre_n_b, blocks, reml=False, theta_start=fit_null.theta, polish=False
+            )
+            stat_b = max(0.0, ev_n.crit - ev_a.crit)
+            if stat_b >= chisq - 1e-10:
+                ge_count += 1
+        row["pval_boot"] = float((1 + ge_count) / (1 + bootstrap_samples))
+        out_rows.append(row)
+    return out_rows
+
+
+def lmm_anova_tests(
+    design: CompiledFixedDesign,
+    y: np.ndarray,
+    blocks: Sequence[CompiledRandomBlock],
+    *,
+    anova_type: str,
+    test_method: str,
+    intercept_test: bool,
+    bootstrap_samples: int,
+    seed: int | None,
+    prep: PreparedMixedData | None = None,
+) -> tuple[LmmFitResult, list[dict[str, Any]]]:
+    """Fit full LMM and run Type II/III ANOVA (`satterthwaite`, `kenwardRoger`, `likelihoodRatioTest`, `parametricBootstrap`)."""
+    use_reml = test_method in ("satterthwaite", "kenwardRoger")
+    s2d = prep.safe_to_display if prep is not None else None
+    full_fit = fit_lmm(design.X, y, design.col_names, blocks, reml=use_reml, safe_to_display=s2d)
+    rows, lrt_terms = lmm_anova_from_fit(
+        full_fit,
+        design,
+        y,
+        blocks,
+        anova_type=anova_type,
+        test_method=test_method,
+        intercept_test=intercept_test,
+        prep=prep,
+    )
+    if test_method == "parametricBootstrap" and lrt_terms:
+        rows = lmm_parametric_bootstrap_from_lrt(
+            design,
+            blocks,
+            lrt_terms,
+            bootstrap_samples=bootstrap_samples,
+            seed=seed,
+        )
     return full_fit, rows

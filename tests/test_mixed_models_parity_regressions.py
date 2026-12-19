@@ -74,8 +74,11 @@ def test_expand_grid_ordering_and_inf_df() -> None:
     jt.assert_valid_document(r_lo.document)
     jt.assert_no_leaked_tokens(r_lo.document)
 
-    emm_rows = r_lo.table("marginal_means").rows
-    assert [(r["v01"], r["v02"]) for r in emm_rows] == [
+    emm_tbl = r_lo.table("marginal_means")
+    ck_chrono = next(c.key for c in emm_tbl.columns if c.label == "Chronotype")
+    ck_tod = next(c.key for c in emm_tbl.columns if c.label == "TimeOfDay")
+    emm_rows = emm_tbl.rows
+    assert [(r[ck_chrono], r[ck_tod]) for r in emm_rows] == [
         ("Morning", "Morning"),
         ("Intermediate", "Morning"),
         ("Evening", "Morning"),
@@ -127,8 +130,9 @@ def test_expand_grid_ordering_and_inf_df() -> None:
         },
     )
     jt.assert_valid_document(r_g2.document)
-    g2_emm = r_g2.table("marginal_means").rows
-    assert [r["v02"] for r in g2_emm] == ["f", "f", "f", "m", "m", "m"]
+    g2_emm_tbl = r_g2.table("marginal_means")
+    ck_gender = next(c.key for c in g2_emm_tbl.columns if c.label == "facGender")
+    assert [r[ck_gender] for r in g2_emm_tbl.rows] == ["f", "f", "f", "m", "m", "m"]
     assert math.isclose(r_g2.table("contrasts_means").rows[0]["estimate"], 0.2518756, abs_tol=1e-4)
     assert r_g2.table("contrasts_means").rows[0]["df"] == "Inf"
 
@@ -396,8 +400,10 @@ def test_lmm_uncorrelated_split_ve_tables_trends_and_pr339() -> None:
         "facFive.4: Variance Estimates",
     ]
     assert not any(nid.startswith("variance_components/ce_") for nid in r_l2.node_ids)
-    tr_rows = r_l2.table("trends").rows
-    assert [(r["v03"], r["v04"]) for r in tr_rows] == [
+    tr_tbl = r_l2.table("trends")
+    ck_exp = next(c.key for c in tr_tbl.columns if c.label == "facExperim")
+    ck_gen = next(c.key for c in tr_tbl.columns if c.label == "facGender")
+    assert [(r[ck_exp], r[ck_gen]) for r in tr_tbl.rows] == [
         ("control", "f"),
         ("experimental", "f"),
         ("control", "m"),
@@ -949,7 +955,9 @@ def test_wave1c_3way_remediation_regressions() -> None:
             "seed": 11,
         },
     )
-    mm_by_arm = {r["v01"]: r["estimate"] for r in r_blmm.table("marginal_means").rows}
+    blmm_tbl = r_blmm.table("marginal_means")
+    ck_arm_b = next(c.key for c in blmm_tbl.columns if c.label == "arm")
+    mm_by_arm = {r[ck_arm_b]: r["estimate"] for r in blmm_tbl.rows}
     assert mm_by_arm["Zebra"] < 13.0 and mm_by_arm["Alpha"] > 17.0
 
     r_bglmm = _run(
@@ -978,7 +986,9 @@ def test_wave1c_3way_remediation_regressions() -> None:
             "seed": 11,
         },
     )
-    p_by_arm = {r["v01"]: r["estimate"] for r in r_bglmm.table("marginal_means").rows}
+    bglmm_tbl = r_bglmm.table("marginal_means")
+    ck_arm_bg = next(c.key for c in bglmm_tbl.columns if c.label == "arm")
+    p_by_arm = {r[ck_arm_bg]: r["estimate"] for r in bglmm_tbl.rows}
     assert p_by_arm["Alpha"] > p_by_arm["Zebra"] + 0.3
 
     # 2. MM-Py-P0-3 & MM-Py-P1-3: Gamma GLMM uses pwrss/n dispersion & Poisson emits Residual Variance = 1.0
@@ -1129,7 +1139,9 @@ def test_wave1c_3way_remediation_regressions() -> None:
             "plotEstimatesTable": True,
         },
     )
-    emm_map = {r["v01"]: r["estimate"] for r in r_none.table("marginal_means").rows}
+    none_tbl = r_none.table("marginal_means")
+    ck_arm_n = next(c.key for c in none_tbl.columns if c.label == "arm")
+    emm_map = {r[ck_arm_n]: r["estimate"] for r in none_tbl.rows}
     plt_map = {r["x_col"]: r["mean"] for r in r_none.table("plots/estimates_table").rows}
     for k in ("A", "B"):
         assert math.isclose(plt_map[k], emm_map[k], rel_tol=1e-6)

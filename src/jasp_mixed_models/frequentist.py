@@ -39,12 +39,18 @@ from ._common import (
     prepare_mixed_data,
     vovk_sellke_mpr,
 )
-from ._glmm_engine import GlmmFitResult, fit_glmm, glmm_anova_tests
+from ._glmm_engine import (
+    GlmmFitResult,
+    fit_glmm,
+    glmm_anova_from_fit,
+    glmm_parametric_bootstrap_from_lrt,
+)
 from ._lmm_engine import (
     LmmFitResult,
     fit_lmm,
     kenward_roger_1d_dfs,
-    lmm_anova_tests,
+    lmm_anova_from_fit,
+    lmm_parametric_bootstrap_from_lrt,
     satterthwaite_1d_dfs,
 )
 from ._options import MixedModelsGLMMOptions, MixedModelsLMMOptions
@@ -60,12 +66,11 @@ def _serialize_prep_model_inputs(prep: PreparedMixedData) -> dict[str, Any]:
         "factor_levels_safe": prep.factor_levels_safe,
         "factor_codes_safe": prep.factor_codes_safe,
         "cont_vals_safe": prep.cont_vals_safe,
-        "fixed_vars_safe": prep.fixed_vars_safe,
-        "random_vars_safe": prep.random_vars_safe,
+        "fixed_vars_safe": sorted(prep.fixed_vars_safe),
+        "random_vars_safe": sorted(prep.random_vars_safe),
         "fixed_terms_safe": prep.fixed_terms_safe,
         "include_intercept": prep.include_intercept,
         "random_specs_safe": prep.random_specs_safe,
-        "safe_to_display": prep.safe_to_display,
     }
 
 
@@ -84,41 +89,18 @@ def _rehydrate_prep(inputs: Mapping[str, Any]) -> PreparedMixedData:
         fixed_terms_safe=list(inputs["fixed_terms_safe"]),
         include_intercept=bool(inputs["include_intercept"]),
         random_specs_safe=list(inputs["random_specs_safe"]),
-        safe_to_display=dict(inputs.get("safe_to_display") or {}),
     )
 
 
-@jasp.step(cache="auto")
-def _fit_freq_step(
-    model_inputs: dict[str, Any],
-    *,
-    kind: str,
-    factor_contrast: str,
-    anova_type: str,
-    test_method: str,
-    intercept_test: bool,
-    bootstrap_samples: int,
-    family: str | None,
-    link: str | None,
-    seed: int | None,
+def _summarize_base_fit(
+    base_bundle: Mapping[str, Any],
+    model_inputs: Mapping[str, Any],
 ) -> dict[str, Any]:
-    jasp.check_cancelled()
+    """Compute fit stats and fixed-effect coefficient table from a cached base fit."""
     prep_r = _rehydrate_prep(model_inputs)
-    design = build_fixed_design_matrix(prep_r, factor_contrast)
-    blocks = build_random_blocks(prep_r, factor_contrast)
-
+    kind = base_bundle["kind"]
     if kind == "LMM":
-        full_fit, anova_rows = lmm_anova_tests(
-            design,
-            prep_r.y,
-            blocks,
-            anova_type=anova_type,
-            test_method=test_method,
-            intercept_test=intercept_test,
-            bootstrap_samples=bootstrap_samples,
-            seed=seed,
-            prep=prep_r,
-        )
+        full_fit: LmmFitResult = base_bundle["fit"]
         is_reml = full_fit.reml
         fit_stats = {
             "is_reml": is_reml,
@@ -129,11 +111,13 @@ def _fit_freq_step(
             "aic": float(full_fit.aic),
             "bic": float(full_fit.bic),
             "nobs": int(full_fit.n_obs),
-            "ngrps": {spec["group_var"]: len(prep_r.factor_levels_safe[spec["group_var"]]) for spec in prep_r.random_specs_safe},
+            "ngrps": {
+                spec["group_var"]: len(prep_r.factor_levels_safe[spec["group_var"]])
+                for spec in prep_r.random_specs_safe
+            },
         }
         # Fixed effects table always uses Satterthwaite df + unadjusted SEs (matching lmerTest::summary)
-        vcov_use = full_fit.vcov
-        se_fe = np.sqrt(np.maximum(np.diag(vcov_use), 0.0))
+        se_fe = np.sqrt(np.maximum(np.diag(full_fit.vcov), 0.0))
         df_fe = satterthwaite_1d_dfs(full_fit, np.eye(len(full_fit.beta)))
         t_fe = full_fit.beta / np.where(se_fe > 0.0, se_fe, np.nan)
         p_fe = np.array(
@@ -152,7 +136,6 @@ def _fit_freq_step(
             "pval": p_fe.tolist(),
         }
         return {
-            "anova_rows": anova_rows,
             "fit_stats": fit_stats,
             "fe_coef": fe_coef,
             "var_corr": full_fit.var_corr,
@@ -160,28 +143,9 @@ def _fit_freq_step(
             "ranef_list": full_fit.ranef,
             "is_singular": bool(full_fit.is_singular),
             "conv_messages": list(full_fit.conv_messages),
-            "base_bundle": {
-                "kind": "LMM",
-                "fit": full_fit,
-                "design": design,
-            },
         }
 
-    # GLMM
-    assert family is not None and link is not None
-    full_fit_g, anova_rows = glmm_anova_tests(
-        design,
-        prep_r.y,
-        prep_r.trials,
-        blocks,
-        family=family,
-        link=link,
-        anova_type=anova_type,
-        test_method=test_method,
-        intercept_test=intercept_test,
-        bootstrap_samples=bootstrap_samples,
-        seed=seed,
-    )
+    full_fit_g: GlmmFitResult = base_bundle["fit"]
     fit_stats = {
         "is_reml": False,
         "deviance": float(full_fit_g.deviance),
@@ -191,7 +155,10 @@ def _fit_freq_step(
         "aic": float(full_fit_g.aic),
         "bic": float(full_fit_g.bic),
         "nobs": int(full_fit_g.n_obs),
-        "ngrps": {spec["group_var"]: len(prep_r.factor_levels_safe[spec["group_var"]]) for spec in prep_r.random_specs_safe},
+        "ngrps": {
+            spec["group_var"]: len(prep_r.factor_levels_safe[spec["group_var"]])
+            for spec in prep_r.random_specs_safe
+        },
     }
     se_fe = np.sqrt(np.maximum(np.diag(full_fit_g.vcov), 0.0))
     z_fe = full_fit_g.beta / np.where(se_fe > 0.0, se_fe, np.nan)
@@ -208,7 +175,6 @@ def _fit_freq_step(
         "pval": p_fe.tolist(),
     }
     return {
-        "anova_rows": anova_rows,
         "fit_stats": fit_stats,
         "fe_coef": fe_coef,
         "var_corr": full_fit_g.var_corr,
@@ -216,12 +182,120 @@ def _fit_freq_step(
         "ranef_list": full_fit_g.ranef,
         "is_singular": bool(full_fit_g.is_singular),
         "conv_messages": list(full_fit_g.conv_messages),
-        "base_bundle": {
-            "kind": "GLMM",
-            "fit": full_fit_g,
-            "design": design,
-        },
     }
+
+
+@jasp.step(cache="auto")
+def _freq_anova_tests_step(
+    base_bundle: dict[str, Any],
+    model_inputs: dict[str, Any],
+    *,
+    factor_contrast: str,
+    anova_type: str,
+    test_method: str,
+    intercept_test: bool,
+    family: str | None,
+    link: str | None,
+) -> dict[str, Any]:
+    """Deterministic Type II/III ANOVA tests (Satterthwaite, KR, or LRT) on a cached base fit."""
+    jasp.check_cancelled()
+    prep_r = _rehydrate_prep(model_inputs)
+    design: CompiledFixedDesign = base_bundle["design"]
+    blocks = build_random_blocks(prep_r, factor_contrast)
+    kind = base_bundle["kind"]
+    if kind == "LMM":
+        anova_rows, lrt_terms = lmm_anova_from_fit(
+            base_bundle["fit"],
+            design,
+            prep_r.y,
+            blocks,
+            anova_type=anova_type,
+            test_method=test_method,
+            intercept_test=intercept_test,
+            prep=prep_r,
+        )
+    else:
+        assert family is not None and link is not None
+        anova_rows, lrt_terms = glmm_anova_from_fit(
+            base_bundle["fit"],
+            design,
+            prep_r.y,
+            prep_r.trials,
+            blocks,
+            family=family,
+            link=link,
+            anova_type=anova_type,
+            intercept_test=intercept_test,
+        )
+    return {
+        "anova_rows": anova_rows,
+        "lrt_terms": lrt_terms,
+    }
+
+
+def _freq_parametric_bootstrap_impl(
+    base_bundle: dict[str, Any],
+    lrt_bundle: dict[str, Any],
+    model_inputs: dict[str, Any],
+    *,
+    factor_contrast: str,
+    bootstrap_samples: int,
+    family: str | None,
+    link: str | None,
+    seed: int | None,
+) -> list[dict[str, Any]]:
+    """Parametric bootstrap LRT p-values (uncached helper for unseeded runs)."""
+    jasp.check_cancelled()
+    lrt_terms = lrt_bundle["lrt_terms"]
+    if not lrt_terms:
+        return list(lrt_bundle["anova_rows"])
+    prep_r = _rehydrate_prep(model_inputs)
+    design: CompiledFixedDesign = base_bundle["design"]
+    blocks = build_random_blocks(prep_r, factor_contrast)
+    if base_bundle["kind"] == "LMM":
+        return lmm_parametric_bootstrap_from_lrt(
+            design,
+            blocks,
+            lrt_terms,
+            bootstrap_samples=bootstrap_samples,
+            seed=seed,
+        )
+    assert family is not None and link is not None
+    return glmm_parametric_bootstrap_from_lrt(
+        design,
+        prep_r.trials,
+        blocks,
+        lrt_terms,
+        family=family,
+        link=link,
+        bootstrap_samples=bootstrap_samples,
+        seed=seed,
+    )
+
+
+@jasp.step(cache="always")
+def _freq_parametric_bootstrap_step(
+    base_bundle: dict[str, Any],
+    lrt_bundle: dict[str, Any],
+    model_inputs: dict[str, Any],
+    *,
+    factor_contrast: str,
+    bootstrap_samples: int,
+    family: str | None,
+    link: str | None,
+    seed: int,
+) -> list[dict[str, Any]]:
+    """Seeded parametric bootstrap LRT cached step (`cache="always"`)."""
+    return _freq_parametric_bootstrap_impl(
+        base_bundle,
+        lrt_bundle,
+        model_inputs,
+        factor_contrast=factor_contrast,
+        bootstrap_samples=bootstrap_samples,
+        family=family,
+        link=link,
+        seed=seed,
+    )
 
 
 @jasp.step(cache="auto")
@@ -599,21 +673,73 @@ def _run_frequentist_mm(
         )
         return report
 
-    model_inputs = _serialize_prep_model_inputs(prep)
-    eff_seed = int(opts.seed) if (opts.test_method == "parametricBootstrap" and opts.set_seed) else None
+    if is_glm:
+        assert isinstance(opts, MixedModelsGLMMOptions)
+        if opts.test_method == "parametricBootstrap" and opts.family != "gaussian":
+            raise ValueError(
+                f"Parametric bootstrap is not supported for {opts.family} family. "
+                "Please use a different test method (e.g., likelihood ratio test)."
+            )
+        if opts.family == "binomial" and len(prep.fixed_terms_safe) == 0:
+            raise ValueError(
+                "Mixed-effects models with a fixed intercept only are not supported for aggregated binomial family."
+            )
 
-    fit = _fit_freq_step(
+    model_inputs = _serialize_prep_model_inputs(prep)
+    need_reml_full = (not is_glm) and opts.test_method in ("satterthwaite", "kenwardRoger")
+    try:
+        base_bundle = _fit_full_freq_grid_base_step(
+            model_inputs,
+            kind=kind,
+            factor_contrast=opts.factor_contrast,
+            reml=need_reml_full,
+            family=opts.family if is_glm else None,
+            link=opts.link if is_glm else None,
+        )
+    except ValueError as exc:
+        msg = str(exc)
+        for sv, disp in prep.safe_to_display.items():
+            msg = msg.replace(f"'{sv}'", f"'{disp}'")
+        raise ValueError(msg) from exc
+
+    fit = _summarize_base_fit(base_bundle, model_inputs)
+    det_test_method = "likelihoodRatioTest" if opts.test_method == "parametricBootstrap" else opts.test_method
+    anova_bundle = _freq_anova_tests_step(
+        base_bundle,
         model_inputs,
-        kind=kind,
         factor_contrast=opts.factor_contrast,
         anova_type=opts.type,
-        test_method=opts.test_method,
+        test_method=det_test_method,
         intercept_test=opts.intercept_test,
-        bootstrap_samples=opts.bootstrap_samples,
         family=opts.family if is_glm else None,
         link=opts.link if is_glm else None,
-        seed=eff_seed,
     )
+    if opts.test_method == "parametricBootstrap":
+        if opts.set_seed:
+            anova_rows = _freq_parametric_bootstrap_step(
+                base_bundle,
+                anova_bundle,
+                model_inputs,
+                factor_contrast=opts.factor_contrast,
+                bootstrap_samples=int(opts.bootstrap_samples),
+                family=opts.family if is_glm else None,
+                link=opts.link if is_glm else None,
+                seed=int(opts.seed),
+            )
+        else:
+            anova_rows = _freq_parametric_bootstrap_impl(
+                base_bundle,
+                anova_bundle,
+                model_inputs,
+                factor_contrast=opts.factor_contrast,
+                bootstrap_samples=int(opts.bootstrap_samples),
+                family=opts.family if is_glm else None,
+                link=opts.link if is_glm else None,
+                seed=None,
+            )
+    else:
+        anova_rows = anova_bundle["anova_rows"]
+    fit["anova_rows"] = anova_rows
 
     # 1. ANOVA Summary table
     is_f_test = opts.test_method in ("satterthwaite", "kenwardRoger")
@@ -805,21 +931,8 @@ def _run_frequentist_mm(
             prep.safe_to_display,
         )
 
-    # Reuse the already-fitted full model from `_fit_freq_step` for EMMs, Trends, and Plots
-    need_reml_full = (not is_glm) and opts.test_method in ("satterthwaite", "kenwardRoger")
-    base_bundle: dict[str, Any] | None = fit.get("base_bundle")
-
+    # Reuse the already-fitted full model from `_fit_full_freq_grid_base_step` for EMMs, Trends, and Plots
     def _get_base_bundle() -> dict[str, Any]:
-        nonlocal base_bundle
-        if base_bundle is None:
-            base_bundle = _fit_full_freq_grid_base_step(
-                model_inputs,
-                kind=kind,
-                factor_contrast=opts.factor_contrast,
-                reml=need_reml_full,
-                family=opts.family if is_glm else None,
-                link=opts.link if is_glm else None,
-            )
         return base_bundle
 
     # 6. Effects Plots

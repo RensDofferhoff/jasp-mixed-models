@@ -115,11 +115,13 @@ def test_layer1_classic_r_oracle_lmm_and_glmm() -> None:
     _assert_close(t1_res["std"], e1_vc[1]["std"], tol=1e-4, msg="lmm VC res std")
     _assert_close(t1_res["var"], e1_vc[1]["var"], tol=1e-4, msg="lmm VC res var")
 
-    t1_emm = r1.table("marginal_means").rows
+    t1_emm_tbl = r1.table("marginal_means")
+    t1_emm_k = next(c.key for c in t1_emm_tbl.columns if c.label == "Chronotype")
+    t1_emm = t1_emm_tbl.rows
     e1_emm = c1["tables"]["marginalMeans"]["rows"]
     assert len(t1_emm) == len(e1_emm)
     for g, e in zip(t1_emm, e1_emm):
-        assert g["v01"] == e["Chronotype"]
+        assert g[t1_emm_k] == e["Chronotype"]
         _assert_close(g["estimate"], e["emmean"], tol=1e-5, msg="lmm EMM")
         _assert_close(g["se"], e["SE"], tol=1e-5, msg="lmm EMM SE")
         _assert_close(g["df"], e["df"], tol=1e-3, msg="lmm EMM df")
@@ -408,8 +410,8 @@ def test_layer2_cas_cache_hits_all_four_analyses(tmp_path: Path) -> None:
     assert r_glmm2.stats.hits >= 1
     assert "marginal_means" in r_glmm2.node_ids
 
-    # 3. BLMM CAS across estimateType, ciLevel, EMMs & plots (even without setSeed=True!)
-    blmm1 = {
+    # 3a. Unseeded BLMM (setSeed=False) MUST bypass CAS so random entropy is never frozen
+    blmm_unseeded = {
         "dependent": "Sleep",
         "fixedVariables": ["Chronotype", "TimeOfDay"],
         "randomVariables": ["Subject"],
@@ -425,11 +427,21 @@ def test_layer2_cas_cache_hits_all_four_analyses(tmp_path: Path) -> None:
         "estimateType": "deviation",
         "ciLevel": 0.95,
     }
+    r_blmm_u1 = jt.run(jasp_mixed_models.MODULE.analyses["MixedModelsBLMM"], larks_df, blmm_unseeded, cache=cas, cas_threshold_ms=0)
+    assert r_blmm_u1.stats.hits == 0
+    assert r_blmm_u1.stats.misses_persisted == 0
+    r_blmm_u2 = jt.run(jasp_mixed_models.MODULE.analyses["MixedModelsBLMM"], larks_df, blmm_unseeded, cache=cas, cas_threshold_ms=0)
+    assert r_blmm_u2.stats.hits == 0
+    assert r_blmm_u2.stats.misses_persisted == 0
+
+    # 3b. Seeded BLMM caches with cache="always" across estimateType, ciLevel, EMMs, plots & variable reorder
+    blmm1 = {**blmm_unseeded, "setSeed": True, "seed": 7}
     r_blmm1 = jt.run(jasp_mixed_models.MODULE.analyses["MixedModelsBLMM"], larks_df, blmm1, cache=cas, cas_threshold_ms=0)
     assert r_blmm1.stats.misses_persisted >= 1
 
     blmm2 = {
         **blmm1,
+        "fixedVariables": ["TimeOfDay", "Chronotype"],  # reordered UI list
         "estimateType": "marginalMeans",
         "ciLevel": 0.90,
         "modelSummary": True,
@@ -445,9 +457,33 @@ def test_layer2_cas_cache_hits_all_four_analyses(tmp_path: Path) -> None:
     }
     r_blmm2 = jt.run(jasp_mixed_models.MODULE.analyses["MixedModelsBLMM"], larks_df, blmm2, cache=cas, cas_threshold_ms=0)
     assert r_blmm2.stats.hits >= 1
+    assert r_blmm2.stats.misses_persisted == 0
     assert "fixed_effects" in r_blmm2.node_ids
     assert "marginal_means" in r_blmm2.node_ids
     assert "plots/effects_1" in r_blmm2.node_ids
+
+    # 3c. LMM variable reorder + LRT -> parametric bootstrap reuse + unseeded PB bypass
+    lmm_reord = {**lmm1, "fixedVariables": ["TimeOfDay", "Chronotype"]}
+    r_lmm_reord = jt.run(jasp_mixed_models.MODULE.analyses["MixedModelsLMM"], larks_df, lmm_reord, cache=cas, cas_threshold_ms=0)
+    assert r_lmm_reord.stats.hits >= 2
+    assert r_lmm_reord.stats.misses_persisted == 0
+
+    lmm_lrt = {**lmm1, "testMethod": "likelihoodRatioTest"}
+    r_lmm_lrt = jt.run(jasp_mixed_models.MODULE.analyses["MixedModelsLMM"], larks_df, lmm_lrt, cache=cas, cas_threshold_ms=0)
+    assert r_lmm_lrt.stats.misses_persisted >= 1
+
+    lmm_pb_unseeded = {**lmm_lrt, "testMethod": "parametricBootstrap", "bootstrapSamples": 5, "setSeed": False, "seed": 11}
+    r_lmm_pbu = jt.run(jasp_mixed_models.MODULE.analyses["MixedModelsLMM"], larks_df, lmm_pb_unseeded, cache=cas, cas_threshold_ms=0)
+    assert r_lmm_pbu.stats.hits >= 2  # base ML fit + LRT step reused!
+    assert r_lmm_pbu.stats.misses_persisted == 0  # unseeded PB NOT persisted!
+
+    lmm_pb_seeded = {**lmm_pb_unseeded, "setSeed": True, "seed": 11}
+    r_lmm_pbs1 = jt.run(jasp_mixed_models.MODULE.analyses["MixedModelsLMM"], larks_df, lmm_pb_seeded, cache=cas, cas_threshold_ms=0)
+    assert r_lmm_pbs1.stats.hits >= 2
+    assert r_lmm_pbs1.stats.misses_persisted == 1  # only PB step persisted!
+    r_lmm_pbs2 = jt.run(jasp_mixed_models.MODULE.analyses["MixedModelsLMM"], larks_df, lmm_pb_seeded, cache=cas, cas_threshold_ms=0)
+    assert r_lmm_pbs2.stats.hits >= 3
+    assert r_lmm_pbs2.stats.misses_persisted == 0
 
     # 4. BGLMM CAS
     bglmm1 = {
@@ -596,8 +632,9 @@ def test_layer3_d11_end_tokens_numeric_factors_and_all_effects_plots(tmp_path: P
     assert "contrasts_means" in r_lmm.node_ids
     assert "trends" in r_lmm.node_ids
     assert "contrasts_trends" in r_lmm.node_ids
-    emm_rows = r_lmm.table("marginal_means").rows
-    assert [r["v02"] for r in emm_rows] == ["0", "1"]
+    emm_tbl = r_lmm.table("marginal_means")
+    time_k = next(c.key for c in emm_tbl.columns if c.label == "Time [0/1]")
+    assert [r[time_k] for r in emm_tbl.rows] == ["0", "1"]
 
     # Invalid continuous variable on plot axis -> clean warning callout (never hangs)
     r_bad_plot = jt.run(

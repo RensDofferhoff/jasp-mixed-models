@@ -215,8 +215,7 @@ def _build_stanova_weights_and_labels(
     return tables
 
 
-@jasp.step(cache="auto")
-def _fit_bayes_step(
+def _fit_bayes_impl(
     y: np.ndarray,
     trials: np.ndarray,
     factor_levels_safe: dict[str, list[str]],
@@ -236,22 +235,21 @@ def _fit_bayes_step(
     mcmc_burnin: int,
     mcmc_adapt_delta: float,
     mcmc_max_treedepth: int,
-    set_seed: bool,
-    seed: int,
+    seed: int | None,
 ) -> dict[str, Any]:
-    """Heavy NUTS MCMC step via `jaspbayes_rs`. Returns ONLY pickle-safe Python primitives/arrays."""
+    """Heavy NUTS MCMC implementation via `jaspbayes_rs`. Returns ONLY pickle-safe Python primitives/arrays."""
     jasp.check_cancelled()
     jb = _import_jaspbayes()
 
     fixed_factors: dict[str, list[str]] = {}
-    for sv in fixed_vars_safe:
+    for sv in sorted(fixed_vars_safe):
         if not is_num_safe.get(sv, False):
             lvls = factor_levels_safe[sv]
             codes = factor_codes_safe[sv]
             fixed_factors[sv] = [lvls[int(k)] for k in codes]
 
     random_factors: dict[str, list[str]] = {}
-    for sv in random_vars_safe:
+    for sv in sorted(random_vars_safe):
         if sv in fixed_factors:
             continue
         lvls = factor_levels_safe[sv]
@@ -259,7 +257,7 @@ def _fit_bayes_step(
         random_factors[sv] = [lvls[int(k)] for k in codes]
 
     covariates: dict[str, list[float]] = {}
-    for sv in fixed_vars_safe:
+    for sv in sorted(fixed_vars_safe):
         if is_num_safe.get(sv, False):
             covariates[sv] = cont_vals_safe[sv].tolist()
 
@@ -273,7 +271,7 @@ def _fit_bayes_step(
         for spec in random_specs_safe
     ]
 
-    if set_seed:
+    if seed is not None:
         eff_seed = int(seed) & 0xFFFFFFFF
     else:
         eff_seed = int(np.random.SeedSequence().entropy) & 0xFFFFFFFF
@@ -373,6 +371,53 @@ def _fit_bayes_step(
         "design": design,
         "link": eff_link,
     }
+
+
+@jasp.step(cache="always")
+def _fit_bayes_step(
+    y: np.ndarray,
+    trials: np.ndarray,
+    factor_levels_safe: dict[str, list[str]],
+    factor_codes_safe: dict[str, np.ndarray],
+    cont_vals_safe: dict[str, np.ndarray],
+    is_num_safe: dict[str, bool],
+    fixed_vars_safe: list[str],
+    random_vars_safe: list[str],
+    fixed_terms_safe: list[list[str]],
+    random_specs_safe: list[dict[str, Any]],
+    *,
+    kind: str,
+    family: str | None,
+    link: str | None,
+    mcmc_chains: int,
+    mcmc_samples: int,
+    mcmc_burnin: int,
+    mcmc_adapt_delta: float,
+    mcmc_max_treedepth: int,
+    seed: int,
+) -> dict[str, Any]:
+    """Seeded NUTS MCMC cached step (`cache="always"`)."""
+    return _fit_bayes_impl(
+        y=y,
+        trials=trials,
+        factor_levels_safe=factor_levels_safe,
+        factor_codes_safe=factor_codes_safe,
+        cont_vals_safe=cont_vals_safe,
+        is_num_safe=is_num_safe,
+        fixed_vars_safe=fixed_vars_safe,
+        random_vars_safe=random_vars_safe,
+        fixed_terms_safe=fixed_terms_safe,
+        random_specs_safe=random_specs_safe,
+        kind=kind,
+        family=family,
+        link=link,
+        mcmc_chains=mcmc_chains,
+        mcmc_samples=mcmc_samples,
+        mcmc_burnin=mcmc_burnin,
+        mcmc_adapt_delta=mcmc_adapt_delta,
+        mcmc_max_treedepth=mcmc_max_treedepth,
+        seed=seed,
+    )
 
 
 def _contr_stanova_r(k: int) -> np.ndarray:
@@ -708,15 +753,15 @@ def _run_bayesian_mm(
         )
         return report
 
-    bundle = _fit_bayes_step(
+    bayes_kwargs: dict[str, Any] = dict(
         y=prep.y,
         trials=prep.trials,
         factor_levels_safe=prep.factor_levels_safe,
         factor_codes_safe=prep.factor_codes_safe,
         cont_vals_safe=prep.cont_vals_safe,
         is_num_safe=prep.is_num_safe,
-        fixed_vars_safe=prep.fixed_vars_safe,
-        random_vars_safe=prep.random_vars_safe,
+        fixed_vars_safe=sorted(prep.fixed_vars_safe),
+        random_vars_safe=sorted(prep.random_vars_safe),
         fixed_terms_safe=prep.fixed_terms_safe,
         random_specs_safe=prep.random_specs_safe,
         kind=kind,
@@ -727,9 +772,11 @@ def _run_bayesian_mm(
         mcmc_burnin=opts.mcmc_burnin,
         mcmc_adapt_delta=opts.mcmc_adapt_delta,
         mcmc_max_treedepth=opts.mcmc_max_treedepth,
-        set_seed=opts.set_seed,
-        seed=opts.seed if opts.set_seed else 0,
     )
+    if opts.set_seed:
+        bundle = _fit_bayes_step(**bayes_kwargs, seed=int(opts.seed) & 0xFFFFFFFF)
+    else:
+        bundle = _fit_bayes_impl(**bayes_kwargs, seed=None)
 
     summary = bundle["summary"]
     diag = summary["diagnostics"]
