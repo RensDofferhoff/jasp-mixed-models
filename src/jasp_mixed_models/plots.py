@@ -858,8 +858,16 @@ def emit_diagnostic_plots(
                 height=280,
             )
         elif dtype == "histogram":
+            vals_h = np.asarray(mat, dtype=np.float64).ravel()
+            vals_h = vals_h[np.isfinite(vals_h)]
+            hist_edges = (
+                jg.histogram_bin_edges(vals_h, bin_width_type="sturges")[0]
+                if len(vals_h) >= 2 and float(np.std(vals_h, ddof=1)) > 0.0
+                else None
+            )
             chart = jg.histogram(
-                mat.ravel(),
+                vals_h,
+                bin_edges=hist_edges,
                 x_label=lbl,
                 width=420,
                 height=280,
