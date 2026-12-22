@@ -13,6 +13,7 @@ from scipy import stats
 
 import jasp
 import jasp_graphs as jg
+from jasp_graphs import gaussian_kde as _gaussian_kde
 
 from ._common import (
     INTERACTION_SEP,
@@ -54,19 +55,6 @@ def _combine_factor_cols(df: pl.DataFrame, cols: Sequence[str]) -> tuple[list[st
     present = set(vals)
     lvls = [" / ".join(comb) for comb in itertools.product(*uniq_sets) if " / ".join(comb) in present]
     return vals, lvls
-
-
-def _gaussian_kde(vals: np.ndarray, grid: np.ndarray) -> np.ndarray:
-    n = len(vals)
-    if n < 2:
-        return np.zeros_like(grid)
-    sd = float(np.std(vals, ddof=1))
-    q75, q25 = np.percentile(vals, [75, 25])
-    iqr = float(q75 - q25)
-    sigma = min(sd, iqr / 1.34) if (sd > 0.0 and iqr > 0.0) else max(sd, 1e-6)
-    bw = max(0.9 * sigma * (n ** (-0.2)), 1e-6)
-    diff = (grid[:, None] - vals[None, :]) / bw
-    return np.mean(np.exp(-0.5 * diff * diff), axis=1) / (bw * math.sqrt(2.0 * math.pi))
 
 
 def _compute_cell_summary(

@@ -16,6 +16,7 @@ from scipy import stats
 
 import jasp
 import jasp_graphs as jg
+from jasp_stats import vovk_sellke_mpr
 
 from ._options import FAMILY_ALLOWED_LINKS, coerce_single_var, coerce_var_list, unwrap_qml
 
@@ -80,17 +81,6 @@ def norm_ci(val: Any, default: float = 0.95) -> float:
     if 1.0 < v <= 100.0:
         v /= 100.0
     return min(max(v, 0.001), 0.9999)
-
-
-def vovk_sellke_mpr(p: float) -> float:
-    if not math.isfinite(p) or p < 0.0:
-        return float("nan")
-    if p <= 0.0:
-        return float("inf")
-    inv_e = 1.0 / math.e
-    if p >= inv_e:
-        return 1.0
-    return 1.0 / (-math.e * p * math.log(p))
 
 
 def is_wholenumber(arr: np.ndarray, tol: float = 0.01) -> np.ndarray:
