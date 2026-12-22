@@ -13,6 +13,7 @@ import numpy as np
 import polars as pl
 
 import jasp
+import jasp_bayes as jbayes
 
 from ._common import (
     CompiledFixedDesign,
@@ -49,13 +50,7 @@ BAYESIAN_GLMM_MAX_ROWS = 25_000
 
 
 def _import_jaspbayes() -> Any:
-    try:
-        import jaspbayes_rs as jb  # type: ignore[import-not-found]
-    except ImportError as exc:
-        raise RuntimeError(
-            "jaspbayes_rs is required for Bayesian Mixed Models."
-        ) from exc
-    return jb
+    return jbayes.import_jaspbayes("Bayesian Mixed Models")
 
 
 def _call_with_optional_progress(fn: Any, kwargs: dict[str, Any], progress_cb: Any) -> Any:
@@ -80,30 +75,17 @@ def _type7_quantiles(sorted_vals: np.ndarray, probs: Sequence[float]) -> list[fl
 
 
 def _hpd_interval_sorted(sorted_vals: np.ndarray, prob: float) -> tuple[float, float]:
-    n = len(sorted_vals)
-    if n == 0:
-        return float("nan"), float("nan")
-    if n == 1:
-        return float(sorted_vals[0]), float(sorted_vals[0])
-    gap = max(1, min(n - 1, int(round(min(max(prob, 0.0), 1.0) * n))))
-    widths = sorted_vals[gap:] - sorted_vals[: n - gap]
-    idx = int(np.argmin(widths))
-    return float(sorted_vals[idx]), float(sorted_vals[idx + gap])
+    return jbayes.hpd_interval(sorted_vals, prob)
 
 
 def _summarize_flat_hpd(draws: np.ndarray, ci_level: float) -> dict[str, float]:
-    n = len(draws)
-    mean = float(np.mean(draws)) if n > 0 else float("nan")
-    sd = float(np.std(draws, ddof=1)) if n > 1 else 0.0
-    s = np.sort(draws)
-    median = float(np.quantile(s, 0.5)) if n > 0 else float("nan")
-    hpd_lo, hpd_hi = _hpd_interval_sorted(s, ci_level)
+    s = jbayes.summarize_posterior_draws(draws, ci_level)
     return {
-        "median": median,
-        "mean": mean,
-        "sd": sd,
-        "lower": hpd_lo,
-        "upper": hpd_hi,
+        "median": s["median"],
+        "mean": s["mean"],
+        "sd": s["sd"],
+        "lower": s["hpd_lower"],
+        "upper": s["hpd_upper"],
     }
 
 
