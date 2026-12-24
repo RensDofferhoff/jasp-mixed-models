@@ -537,7 +537,7 @@ def test_layer3_d11_end_tokens_numeric_factors_and_all_effects_plots(tmp_path: P
             "Subj #ID": larks_df["Subject"].cast(pl.String),
         }
     )
-    enc_ds, d2t = jt.make_encoded_dataset(enc_df, tmp_path / "av2")
+    enc_ds, d2t = jt.make_encoded_dataset(enc_df, tmp_path / "enc_v3")
 
     base_lmm_qml = {
         "dependent": {"types": ["scale"], "value": d2t["Sleep (hrs) — Ø"]},
@@ -667,7 +667,7 @@ def test_layer3_d11_bayesian_diagnostics_and_families(tmp_path: Path) -> None:
             "Subj #ID": larks_df["Subject"].cast(pl.String),
         }
     )
-    enc_ds, d2t = jt.make_encoded_dataset(enc_df, tmp_path / "av2_b")
+    enc_ds, d2t = jt.make_encoded_dataset(enc_df, tmp_path / "enc_v3_b")
 
     blmm_enc = {
         "dependent": {"types": ["scale"], "value": d2t["Sleep (hrs) — Ø"]},
